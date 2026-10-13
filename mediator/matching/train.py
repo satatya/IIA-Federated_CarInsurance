@@ -180,16 +180,19 @@ def metrics(rows: List[Dict], probabilistic: bool = True) -> Dict:
 
 # ---- conditional logit -------------------------------------------------
 
-def fit_logit(train_ex, val_ex, names, none_names) -> ConditionalLogit:
+def fit_logit(train_ex, val_ex, names, none_names, min_temperature: float = 0.05) -> ConditionalLogit:
     model = ConditionalLogit(names, none_names)
     model.fit([(e["F"], e["g"], e["target"]) for e in train_ex if e["found"]])
-    model.fit_temperature([(e["F"], e["g"], e["target"]) for e in val_ex if e["found"]])
+    model.fit_temperature([(e["F"], e["g"], e["target"]) for e in val_ex if e["found"]], min_t=min_temperature)
     outcomes = []
     for e in val_ex:
         i, p_top, p_none, _ = model.decide_probs(model.probabilities(e["F"], e["g"]))
         outcomes.append((p_top, p_none, i >= 0 and e["plates"][i] == e["truth"], e["truth"] is None))
     model.report["bands"] = model.choose_bands(outcomes)
     model.report["trained_on"] = sum(1 for e in train_ex if e["found"])
+    if model.temperature <= 0.06 or model.temperature >= 3.9:
+        print(f"    note: temperature {model.temperature:.2f} is at the edge of its range for "
+              f"{len(names)}-feature model; validation may be too easy")
     return model
 
 
@@ -302,11 +305,29 @@ def main(argv=None):
     colour_model = context.ColourModel().fit(
         [(true_colour.get(it["true_plate"]), it["seen_colour"]) for it in by_split["train"]
          if it["true_plate"] in true_colour])
+    # what the camera's make/model/type classification is worth: the same vehicle
+    # (positives) against another registered vehicle (negatives), training vehicles only
+    plates_all = sorted(registry)
+    pos, neg = [], []
+    for it in by_split["train"]:
+        if not it["registered"]:
+            continue
+        seen_mm = context.parse_vehicle(it.get("seen_model"), make_hint=it.get("seen_make"))
+        for plate, bucket in [(it["true_plate"], pos)] + [(rng.choice(plates_all), neg) for _ in range(3)]:
+            if bucket is neg and plate == it["true_plate"]:
+                continue
+            v = registry[plate]
+            true_mm = context.parse_vehicle(v["model"], make_hint=v["make"])
+            bucket.append((context.agreement_category(seen_mm, true_mm),
+                           context.type_category(it.get("seen_type"), v.get("body_type"))))
+    vehicle_model = context.VehicleModel().fit(pos, neg)
     print(f"  noisy channels: OCR on {channel.trained_on} pass readings, typing on "
-          f"{typing.trained_on} typed plates; colour model on {colour_model.trained_on} sightings")
+          f"{typing.trained_on} typed plates; colour model on {colour_model.trained_on} sightings; "
+          f"make/model ratios: " + ", ".join(f"{k} {v:+.2f}" for k, v in vehicle_model.model_llr.items()))
 
     # ---- featurise every capture once, multi-pass and single-pass -------
-    resolver = Resolver(registry, channel, colour_model, ConditionalLogit(READ_FEATURES, NONE_FEATURES))
+    resolver = Resolver(registry, channel, colour_model, ConditionalLogit(READ_FEATURES, NONE_FEATURES),
+                        vehicle_model=vehicle_model)
     t0 = time.time()
     ex = {s: featurise_all(resolver, by_split[s], True) for s in ("train", "val", "test")}
     ex1 = {s: featurise_all(resolver, by_split[s], False) for s in ("train", "val", "test")}
@@ -324,8 +345,11 @@ def main(argv=None):
     m_e = fit_logit(ex1["train"], ex1["val"], READ_FEATURES, NONE_FEATURES)
     combos["e"] = ("Conditional logit, context, single OCR pass", metrics(logit_rows(m_e, ex1["test"])))
 
-    sx = {s: with_columns(ex[s], string_cols) for s in ex}
-    m_d = fit_logit(sx["train"], sx["val"], [READ_FEATURES[i] for i in string_cols], NONE_FEATURES)
+    # the string-only ablation must not see context through the none option either
+    none_string = [i for i, n in enumerate(NONE_FEATURES) if n != "best_ctx"]
+    sx = {s: with_columns(ex[s], string_cols, none_string) for s in ex}
+    m_d = fit_logit(sx["train"], sx["val"], [READ_FEATURES[i] for i in string_cols],
+                    [NONE_FEATURES[i] for i in none_string])
     combos["d"] = ("Conditional logit, string features only (no context)", metrics(logit_rows(m_d, sx["test"])))
 
     nc = {s: with_columns(ex1[s], [col["plate_ll"]], [0]) for s in ex1}
@@ -353,10 +377,10 @@ def main(argv=None):
 
     # ---- stress tests: where string evidence runs out ---------------------
     stress = {
-        "occluded_twin": occlusion_stress(resolver, {"d": (m_d, string_cols), "f": (final, None)},
+        "occluded_twin": occlusion_stress(resolver, {"d": (m_d, string_cols, none_string), "f": (final, None)},
                                           by_split["test"], gt, registry),
         "heavy_noise": heavy_noise_stress(resolver, {"b": (m_b, [col["plate_ll"]], [0]),
-                                                     "d": (m_d, string_cols, None),
+                                                     "d": (m_d, string_cols, none_string),
                                                      "f": (final, None, None)},
                                           by_split["test"], registry, rng),
     }
@@ -387,6 +411,8 @@ def main(argv=None):
     typing.save(os.path.join(MODELS, "noise_typing.json"))
     with open(os.path.join(MODELS, "colour_model.json"), "w") as fh:
         json.dump(colour_model.to_json(), fh)
+    with open(os.path.join(MODELS, "vehicle_model.json"), "w") as fh:
+        json.dump(vehicle_model.to_json(), fh)
     final.report["weights"] = final.weights_table()
     final.save(os.path.join(MODELS, "scorer_read.json"))
     record_model.save(os.path.join(MODELS, "scorer_record.json"))
@@ -402,6 +428,7 @@ def main(argv=None):
                  "misread_share": round(sum(1 for d in dataset if recorded(d) != d["true_plate"])
                                         / max(len(dataset), 1), 4),
                  "by_quality": quality_table(dataset)},
+        "vehicle_model": vehicle_model.to_json(),
         "noisy_channel": {"trained_on": channel.trained_on, "top_confusions": channel.top_confusions(12),
                           "typing_trained_on": typing.trained_on, "typing_top": typing.top_confusions(8)},
         "measure_bakeoff": bake,
@@ -689,8 +716,24 @@ def _synth_records(registry, rng, n, none_share=0.2, police_share=0.3):
     for _ in range(n):
         police = rng.random() < police_share
         if rng.random() < none_share:
-            mark = dg._mint_plate(rng, used)
+            mark = None
+            if rng.random() < 0.5:
+                # a near miss: an unregistered vehicle whose plate is a keystroke or
+                # two from a registered one; only the particulars can tell them apart
+                for _ in range(20):
+                    cand, _k = dg._typo_plate(rng, rng.choice(plates), used)
+                    if cand and plate_text.is_valid(cand) and cand not in used:
+                        mark = cand
+                        used.add(cand)
+                        break
+            mark = mark or dg._mint_plate(rng, used)
             make, model = rng.choice(catalog.MODELS)[:2]
+            if rng.random() < 0.5:
+                # a hard negative: an unregistered vehicle of the same model as a
+                # registered one, so model agreement alone cannot carry a match
+                twin = registry[rng.choice(plates)]
+                mk, mo = context.parse_vehicle(twin["model"], twin["make"])
+                make, model = (mk or make), (mo or model)
             if police:
                 out.append((AgencyRecord(plate=mark, description=f"{model} ({make.split()[0].lower()})",
                                          colour=rng.choice(list(catalog.COLOURS)).lower()), None))
@@ -740,7 +783,10 @@ def train_record_scorer(registry, typing, gt, rng):
     tr = featurise(_synth_records(pool, rng, 1600))
     te = featurise(_synth_records(test, rng, 500))
     cut = int(len(tr) * 0.75)
-    model = fit_logit(tr[:cut], tr[cut:], RECORD_FEATURES, RECORD_NONE)
+    # Synthetic records are separable, so on them the temperature would keep
+    # falling towards zero and the scorer would grow arbitrarily sure of itself.
+    # Real agency records are messier; the floor keeps borderline ones in review.
+    model = fit_logit(tr[:cut], tr[cut:], RECORD_FEATURES, RECORD_NONE, min_temperature=0.25)
     rr.scorer = model
 
     synth = Counter()
