@@ -14,9 +14,13 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence
 
 try:                                             # optional fast path
     from rapidfuzz.distance import Levenshtein as _RFLev, OSA as _RFOSA
-    from rapidfuzz.distance import Jaro as _RFJaro, JaroWinkler as _RFJW
 except Exception:                                # noqa: BLE001
-    _RFLev = _RFOSA = _RFJaro = _RFJW = None
+    _RFLev = _RFOSA = None
+# No fast path for Jaro / Jaro-Winkler: rapidfuzz and jellyfish floor the
+# transposition term (t // 2), while the lecture's formula uses t / 2 exactly.
+# They disagree whenever an odd number of common characters are out of order
+# (7P77DX0K vs L007P4ZLW64: 0.438 vs the lecture's 0.383).
+_RFJaro = _RFJW = None
 
 
 # ----------------------------------------------------------------------
