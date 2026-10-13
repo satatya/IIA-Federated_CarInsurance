@@ -401,7 +401,11 @@ def _build_fleet(rng, fake, num_vehicles, n_twins):
             continue
         a = fleet[mark]
         make, model, body, trims, _ = _pick_model(rng, exclude_make=a["make"], exclude_model=a["model"])
-        fam, paint = _pick_colour(rng, body, exclude=a["colour"])
+        if rng.random() < 0.35:
+            # same colour: only the make and model can tell the two apart
+            fam, paint = a["colour"], rng.choice(catalog.COLOURS[a["colour"]])
+        else:
+            fam, paint = _pick_colour(rng, body, exclude=a["colour"])
         fleet[twin] = {"plate": twin, "make": make, "model": model, "trim": rng.choice(trims),
                        "body_type": body, "colour": fam, "paint": paint,
                        "owner": fake.name(), "chassis": _chassis(rng, make),
@@ -442,6 +446,8 @@ def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
     others = [m for m in marks if m not in twin_marks]
     unregistered = set(rng.sample(others, int(num_vehicles * 0.04)))
     registered = [m for m in marks if m not in unregistered]
+    for m in marks:
+        fleet[m]["registered"] = m not in unregistered
     ever_insured = set(rng.sample(marks, int(num_vehicles * 0.82)))
 
     gt = {"seed": seed, "vehicles": {}, "reads": {}, "insurance": {}, "police": {},
@@ -641,7 +647,7 @@ def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
             observed_on=p["when"], read_score=round(r["confidence"], 3),
             frame_ref=f"frames/{r['frame']}", ocr_text=r["text"],
             ocr_passes=json.dumps(r["passes"]), seen_colour=colour, seen_make=make,
-            seen_model=model, seen_type=vtype, cleanse_status=None))
+            seen_model=model, seen_type=vtype, cleanse_status="as_recorded"))
         gt["reads"][str(p["read_id"])] = {"true_plate": p["true_plate"], "kind": p["kind"],
                                           "quality": p["quality"]}
         if p["kind"] == "junk":
@@ -678,14 +684,17 @@ def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
 # ======================================================================
 
 def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=None,
-                           unregistered_share=0.08):
+                           unregistered_share=0.08, twin_share=0.15):
     """
     Captures that never enter an agency database. Each knows its true vehicle,
     so the matcher can be trained on one set of vehicles and tested on another.
+    Vehicles with a near-twin plate are over-sampled (`twin_share`), because
+    they are where plate evidence alone runs out.
     """
     rng = random.Random(seed)
     used = set(fleet)
     plates = sorted(fleet)
+    twin_plates = sorted(m for m in plates if fleet[m].get("twin_of"))
     quality_mix = {"good": 0.25, "fair": 0.25, "poor": 0.30, "bad": 0.20}
     items, jobs = [], []
     for i in range(1, n_reads + 1):
@@ -696,9 +705,9 @@ def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=N
             v = {"make": make, "model": model, "body_type": body, "colour": fam}
             registered = False
         else:
-            m = rng.choice(plates)
+            m = rng.choice(twin_plates if (twin_plates and rng.random() < twin_share) else plates)
             v = fleet[m]
-            registered = True
+            registered = v.get("registered", True)
         q = _weighted(rng, quality_mix)
         colour, make, model, vtype = _camera_classifier(rng, v["make"], v["model"], v["body_type"], v["colour"])
         items.append({"id": i, "true_plate": m, "registered": registered, "quality": q,
