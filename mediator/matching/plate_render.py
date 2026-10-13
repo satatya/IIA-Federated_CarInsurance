@@ -88,10 +88,13 @@ def render_plate(mark: str, quality: str = "good", seed: int = 0) -> Tuple[Image
     blur = rng.uniform(0.4, 0.9) * level
     img = img.filter(ImageFilter.GaussianBlur(blur))
     if quality == "bad":
-        # horizontal motion blur
+        # Horizontal motion blur. PIL's Kernel filter only accepts 3x3 and 5x5,
+        # so average k horizontally shifted copies instead.
         k = rng.choice([5, 7, 9])
-        img = img.filter(ImageFilter.BoxBlur(1)).filter(
-            ImageFilter.Kernel((k, k), [1 if i // k == k // 2 else 0 for i in range(k * k)], scale=k))
+        a = np.asarray(img).astype(np.float32)
+        pad = np.pad(a, ((0, 0), (k // 2, k // 2), (0, 0)), mode="edge")
+        a = sum(pad[:, i:i + a.shape[1]] for i in range(k)) / k
+        img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
     contrast = {1: rng.uniform(0.8, 1.0), 2: rng.uniform(0.65, 0.9), 3: rng.uniform(0.45, 0.7)}[level]
     img = ImageEnhance.Contrast(img).enhance(contrast)
     if level == 3:
