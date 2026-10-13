@@ -10,3 +10,5 @@ mediator/ground_truth.json
 mediator/node_template/*.db
 node/*.db
 *.zip
+mediator/models/match_dataset.json
+mediator/models/typed_queries.json

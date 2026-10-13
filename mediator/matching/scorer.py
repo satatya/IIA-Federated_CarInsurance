@@ -10,7 +10,8 @@ For one read with candidates v1..vn:
 so the output is a probability for every approximately matching vehicle and
 for abstaining, summing to one. Fitted by maximum likelihood, calibrated with
 a temperature on held-out reads, and turned into decisions with bands chosen
-by expected cost (lecture p72 and p81).
+by expected cost (lecture p72 and p81): auto-attribute when the best vehicle
+is near certain, abstain when "none" is likely, otherwise review.
 """
 from __future__ import annotations
 
@@ -22,9 +23,65 @@ import numpy as np
 
 BAND_AUTO, BAND_REVIEW, BAND_ABSTAIN = "AUTO", "REVIEW", "ABSTAIN"
 
-# expected-cost weights used to choose the decision bands
-COSTS = {"wrong_auto": 20.0, "review": 1.0, "missed": 3.0, "correct_auto": 0.0,
-         "correct_abstain": 0.0}
+# What each outcome costs, in units of one human review. A wrong automatic
+# attribution (a fine or an alert sent to the wrong owner) is the expensive one.
+COSTS = {"wrong_auto": 20.0, "review": 1.0, "missed": 3.0}
+
+
+def bayes_bands(costs=COSTS):
+    """
+    Thresholds that minimise expected cost if the probabilities were perfectly
+    calibrated: auto when 20(1 - p_top) <= 1, abstain when 3(1 - p_none) <= 1.
+    """
+    return 1 - costs["review"] / costs["wrong_auto"], 1 - costs["review"] / costs["missed"]
+
+
+def decide(p_top: float, p_none: float, tau_auto: float, tau_none: float) -> str:
+    """AUTO if the best vehicle is near certain, ABSTAIN if no registered vehicle
+    is the likely source, otherwise a person reviews the shortlist."""
+    if p_top >= tau_auto:
+        return BAND_AUTO
+    if p_none >= tau_none:
+        return BAND_ABSTAIN
+    return BAND_REVIEW
+
+
+def outcome_cost(band: str, correct: bool, none: bool, costs=COSTS) -> float:
+    if band == BAND_AUTO:
+        return 0.0 if (correct and not none) else costs["wrong_auto"]
+    if band == BAND_REVIEW:
+        return costs["review"]
+    return 0.0 if none else costs["missed"]
+
+
+def tune_bands(p_top, p_none, correct, none, costs=COSTS):
+    """
+    Grid search for (tau_auto, tau_none) minimising expected cost on held-out
+    reads. Ties are broken towards the Bayes thresholds, so a flat validation
+    curve does not push the auto band lower than the evidence supports.
+    """
+    pt, pn = np.asarray(p_top, float), np.asarray(p_none, float)
+    ok = np.asarray(correct, bool) & ~np.asarray(none, bool)
+    nn = np.asarray(none, bool)
+    ta_grid = np.round(np.linspace(0.50, 0.999, 120), 4)
+    tn_grid = np.round(np.linspace(0.30, 0.99, 70), 4)
+    ba, bn = bayes_bands(costs)
+    best = None
+    for ta in ta_grid:
+        auto = pt >= ta
+        wrong_auto = float(np.sum(auto & ~ok)) * costs["wrong_auto"]
+        rest = ~auto
+        # vectorise over tau_none
+        abst = rest[None, :] & (pn[None, :] >= tn_grid[:, None])
+        rev = rest[None, :] & ~abst
+        cost = wrong_auto + rev.sum(1) * costs["review"] + (abst & ~nn[None, :]).sum(1) * costs["missed"]
+        for tn, c in zip(tn_grid, cost):
+            key = (round(float(c), 6), abs(ta - ba) + abs(tn - bn))
+            if best is None or key < best[0]:
+                best = (key, float(ta), float(tn))
+    n = max(len(pt), 1)
+    return {"tau_auto": best[1], "tau_none": best[2], "expected_cost_per_read": round(best[0][0] / n, 4),
+            "bayes_tau_auto": round(ba, 4), "bayes_tau_none": round(bn, 4)}
 
 
 class ConditionalLogit:
@@ -39,8 +96,7 @@ class ConditionalLogit:
         self.gmu = np.zeros(len(self.none_names))
         self.gsd = np.ones(len(self.none_names))
         self.temperature = 1.0
-        self.tau_high = 0.9
-        self.tau_low = 0.5
+        self.tau_auto, self.tau_none = bayes_bands()
         self.report: Dict = {}
 
     # ------------------------------------------------------------------
@@ -119,44 +175,30 @@ class ConditionalLogit:
         return self
 
     # ------------------------------------------------------------------
-    @staticmethod
-    def decide(p_top: float, tau_high: float, tau_low: float) -> str:
-        if p_top >= tau_high:
-            return BAND_AUTO
-        if p_top >= tau_low:
-            return BAND_REVIEW
-        return BAND_ABSTAIN
+    def choose_bands(self, outcomes: List[Tuple[float, float, bool, bool]]):
+        """outcomes: (p_top, p_none, top_is_correct, truth_is_none) per held-out read."""
+        if not outcomes:
+            return {"tau_auto": self.tau_auto, "tau_none": self.tau_none}
+        pt, pn, ok, nn = zip(*outcomes)
+        res = tune_bands(pt, pn, ok, nn)
+        self.tau_auto, self.tau_none = res["tau_auto"], res["tau_none"]
+        return res
 
-    def choose_bands(self, outcomes: List[Tuple[float, bool, bool]]):
-        """
-        outcomes: (p_top, top_is_correct, truth_is_none) per validation read,
-        where top is the most probable *vehicle* (never the none option).
-        """
-        best = None
-        for th in np.linspace(0.50, 0.995, 100):
-            for tl in np.linspace(0.20, th, 30):
-                cost = 0.0
-                for p, correct, none in outcomes:
-                    band = self.decide(p, th, tl)
-                    if band == BAND_AUTO:
-                        cost += COSTS["correct_auto"] if correct else COSTS["wrong_auto"]
-                    elif band == BAND_REVIEW:
-                        cost += COSTS["review"]
-                    else:
-                        cost += COSTS["correct_abstain"] if none else COSTS["missed"]
-                if best is None or cost < best[0]:
-                    best = (cost, float(th), float(tl))
-        self.tau_high, self.tau_low = round(best[1], 4), round(best[2], 4)
-        return {"expected_cost_per_read": round(best[0] / max(len(outcomes), 1), 4),
-                "tau_high": self.tau_high, "tau_low": self.tau_low}
+    def decide_probs(self, p: np.ndarray) -> Tuple[int, float, float, str]:
+        """(index of best candidate or -1, p_top, p_none, band) for one probability vector."""
+        p_none = float(p[-1])
+        if len(p) == 1:
+            return -1, 0.0, p_none, BAND_ABSTAIN
+        i = int(np.argmax(p[:-1]))
+        return i, float(p[i]), p_none, decide(float(p[i]), p_none, self.tau_auto, self.tau_none)
 
     # ------------------------------------------------------------------
     def to_json(self) -> Dict:
         return {"feature_names": self.feature_names, "none_names": self.none_names,
                 "w": self.w.tolist(), "b": self.b.tolist(), "mu": self.mu.tolist(),
                 "sd": self.sd.tolist(), "gmu": self.gmu.tolist(), "gsd": self.gsd.tolist(),
-                "temperature": self.temperature, "tau_high": self.tau_high,
-                "tau_low": self.tau_low, "l2": self.l2, "report": self.report}
+                "temperature": self.temperature, "tau_auto": self.tau_auto,
+                "tau_none": self.tau_none, "l2": self.l2, "report": self.report}
 
     @classmethod
     def from_json(cls, d: Dict) -> "ConditionalLogit":
@@ -164,7 +206,7 @@ class ConditionalLogit:
         m.w, m.b = np.array(d["w"]), np.array(d["b"])
         m.mu, m.sd = np.array(d["mu"]), np.array(d["sd"])
         m.gmu, m.gsd = np.array(d["gmu"]), np.array(d["gsd"])
-        m.temperature, m.tau_high, m.tau_low = d["temperature"], d["tau_high"], d["tau_low"]
+        m.temperature, m.tau_auto, m.tau_none = d["temperature"], d["tau_auto"], d["tau_none"]
         m.report = d.get("report", {})
         return m
 

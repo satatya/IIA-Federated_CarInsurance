@@ -21,7 +21,7 @@ from . import context, plate_text
 from .index import PlateIndex
 from .measures import ed_similarity, jaccard, qgrams
 from .noisy_channel import NoisyChannel
-from .scorer import BAND_ABSTAIN, BAND_AUTO, BAND_REVIEW, ConditionalLogit
+from .scorer import BAND_ABSTAIN, BAND_AUTO, BAND_REVIEW, ConditionalLogit, decide
 
 READ_FEATURES = ["plate_ll", "lev_sim", "tfidf_cos", "jaccard2", "exact", "lookalike",
                  "colour_llr", "model_ev", "type_ev"]
@@ -191,19 +191,16 @@ class Resolver:
                 "features": {n: round(float(x), 4) for n, x in zip(READ_FEATURES, F[i])},
                 "evidence": evidence[plate],
             })
+        i_top, p_top, p_none, band = self.scorer.decide_probs(p)
         best = out[0] if out else None
-        p_top = best["probability"] if best else 0.0
-        band = ConditionalLogit.decide(p_top, self.scorer.tau_high, self.scorer.tau_low)
-        if best and p_none > p_top:
-            band = BAND_ABSTAIN if p_none >= self.scorer.tau_low else band
         return {
             "hypotheses": [h.as_dict() for h in hyps],
             "candidates": out,
             "none_probability": round(p_none, 4),
-            "best": best["plate"] if (best and band != BAND_ABSTAIN) else None,
+            "best": best["plate"] if (best and band == BAND_AUTO) else None,
             "best_probability": round(p_top, 4),
             "decision": band,
-            "bands": {"auto": self.scorer.tau_high, "review": self.scorer.tau_low},
+            "bands": {"auto": self.scorer.tau_auto, "abstain_if_none": self.scorer.tau_none},
             "candidate_stats": stats,
         }
 
@@ -299,11 +296,7 @@ class RecordResolver:
         out = [{"plate": plates[i], "probability": round(float(p[i]), 4),
                 "channels": sorted(cands.get(plates[i], ())), "evidence": evidence[plates[i]]}
                for i in order[:top_n]]
-        p_top = out[0]["probability"] if out else 0.0
-        p_none = float(p[-1])
-        band = ConditionalLogit.decide(p_top, self.scorer.tau_high, self.scorer.tau_low)
-        if out and p_none > p_top:
-            band = BAND_ABSTAIN if p_none >= self.scorer.tau_low else band
+        i_top, p_top, p_none, band = self.scorer.decide_probs(p)
         return {"candidates": out, "none_probability": round(p_none, 4), "decision": band,
-                "best": out[0]["plate"] if (out and band != BAND_ABSTAIN) else None,
-                "best_probability": p_top}
+                "best": out[0]["plate"] if (out and band == BAND_AUTO) else None,
+                "best_probability": round(p_top, 4)}
