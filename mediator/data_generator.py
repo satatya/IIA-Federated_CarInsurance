@@ -177,7 +177,10 @@ HOME_GANTRY = {"MH": "Mumbai WEH Andheri", "KA": "Bengaluru Electronic City",
 UNDERWRITERS = ["SecureDrive General", "AutoGuard Ltd", "SafeJourney Assurance",
                 "National Vehicle Insurers", "Bharat Motor Cover"]
 COVER_KINDS = ["Comprehensive", "Third party only", "Third party fire and theft"]
-QUALITY_MIX = {"good": 0.45, "fair": 0.25, "poor": 0.20, "bad": 0.10}
+# Measured on the first build: only poor and bad captures produce misreads
+# (about 13% and 38% single-pass), so this mix gives roughly 8% noisy reads,
+# in line with a real roadside ANPR network.
+QUALITY_MIX = {"good": 0.40, "fair": 0.25, "poor": 0.22, "bad": 0.13}
 
 # Same-class glyph pairs a camera confuses: two real plates differing only by
 # one of these are the hardest case for any string measure.
@@ -312,6 +315,26 @@ def _typo_plate(rng, mark, avoid):
         if cand != mark and cand not in avoid:
             return cand, kind
     return None, None
+
+
+def _spaced_like(typed, original):
+    """Lay a mistyped mark out in the insurer's spaced style.
+
+    A clerk who drops or doubles a character still types the spaces, so the
+    record should not also look like a format anomaly. Group lengths follow
+    the original mark, with the series absorbing any length change.
+    """
+    parts = plate_text.parse(typed)
+    if parts:
+        return " ".join(parts)
+    orig = plate_text.parse(original)
+    if not orig:
+        return typed
+    a, b, d = len(orig[0]), len(orig[1]), len(orig[3])
+    c = len(typed) - a - b - d
+    if c < 1:
+        return typed
+    return " ".join([typed[:a], typed[a:a + b], typed[a + b:a + b + c], typed[a + b + c:]])
 
 
 def _insurer_desc(rng, make, model, trim):
@@ -491,7 +514,7 @@ def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
             if rng.random() < 0.03:
                 typo, kind = _typo_plate(rng, m, all_plates)
                 if typo:
-                    plate_stored = " ".join(plate_text.parse(typo)) if plate_text.parse(typo) else typo
+                    plate_stored = _spaced_like(typo, m)
                     anomalies.append({"anomaly": "typo", "kind": kind, "true_plate": m})
                     stats_ins["typo"] += 1
             if rng.random() < 0.20:
