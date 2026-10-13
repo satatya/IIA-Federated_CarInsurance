@@ -63,8 +63,12 @@ def normalise(raw) -> Optional[str]:
     text = _NON_ALNUM.sub("", str(raw)).upper()
     if not text:
         return None
-    if text.startswith("IND") and len(text) > 5 and text[3:5] in STATE_CODES:
-        text = text[3:]
+    # Strip the badge only when what follows could itself be a whole plate:
+    # "INDORE" starts with IND and "OR" is a real (old Odisha) code, but "ORE"
+    # is not a plate.
+    rest = text[3:]
+    if text.startswith("IND") and 8 <= len(rest) <= 11 and rest[:2] in STATE_CODES:
+        text = rest
     return text
 
 
@@ -84,19 +88,20 @@ def format_as(mark: str, style: str) -> str:
     """
     Emit a canonical mark in an agency's house style.
 
+    The grammar decides where the groups break: in DL3CAB1234 the district is
+    "3" and the series is "CAB".
+
     >>> format_as("DL3CAB1234", "hyphenated")
-    'DL-3C-AB-1234'
-    >>> format_as("DL3CAB1234", "spaced")
-    'DL 3C AB 1234'
+    'DL-3-CAB-1234'
+    >>> format_as("MH12AB1234", "spaced")
+    'MH 12 AB 1234'
+    >>> format_as("MH12AB1234", "compact")
+    'MH12AB1234'
     """
     parts = parse(mark)
     if not parts or style == "compact":
         return mark
-    joiner = "-" if style == "hyphenated" else " "
-    # the district and series are printed together, e.g. "3C"
-    state, district, series, number = parts
-    return joiner.join([state, district + series[:0], series, number]) \
-        if False else joiner.join([state, district, series, number])
+    return ("-" if style == "hyphenated" else " ").join(parts)
 
 
 def pattern_class(raw) -> str:
