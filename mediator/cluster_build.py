@@ -19,11 +19,17 @@ So: generate once, here, and ship whole database files. Each bundle carries a
 manifest with a build id derived from the data itself, and every node reports
 that id on /health. The mediator's federation panel flags a mismatch.
 
+Part B adds three products to the build: a rendered, OCR-read image for every
+camera read (frames/), the ground truth of every injected anomaly
+(ground_truth.json, never shipped), and a labelled capture set the matcher is
+trained and evaluated on (models/).
+
 Usage
 -----
     python cluster_build.py                 # 1000 vehicles, bundles in dist/
-    python cluster_build.py --vehicles 500
-    python cluster_build.py --local rto camera mot     # keep these here
+    python cluster_build.py --vehicles 500 --workers 4
+    python cluster_build.py --skip-train    # data only; train later with
+                                            #   python -m matching.train
 """
 from __future__ import annotations
 
@@ -79,15 +85,30 @@ def _row_count(db_path: str, table: str) -> int:
         con.close()
 
 
-def build(num_vehicles: int = 1000, local=DEFAULT_LOCAL, dist_dir: str = "dist"):
+def build(num_vehicles: int = 1000, local=DEFAULT_LOCAL, dist_dir: str = "dist",
+          match_reads: int = 3000, workers: int = 2, skip_train: bool = False):
     sys.path.insert(0, HERE)
     import data_generator
 
-    print(f"Generating {num_vehicles} vehicles across five sources\n")
-    stats = data_generator.generate(num_vehicles, db_dir=HERE)
+    print(f"Generating {num_vehicles} vehicles across five sources")
+    print("  (every camera read is rendered and read by the OCR; this takes a few minutes)\n")
+    stats, fleet = data_generator.generate(num_vehicles, db_dir=HERE, workers=workers)
     width = max(len(k) for k in stats)
     for key, value in stats.items():
         print(f"  {key.replace('_', ' '):<{width + 2}} {value}")
+
+    models = os.path.join(HERE, "models")
+    os.makedirs(models, exist_ok=True)
+    print(f"\nRendering {match_reads} labelled captures for the matcher (not stored in any agency)")
+    dataset = data_generator.generate_match_dataset(fleet, n_reads=match_reads, workers=workers)
+    with open(os.path.join(models, "match_dataset.json"), "w") as fh:
+        json.dump(dataset, fh)
+    typed = data_generator.typed_queries(fleet)
+    with open(os.path.join(models, "typed_queries.json"), "w") as fh:
+        json.dump(typed, fh)
+    misread = sum(1 for d in dataset if d["ocr_text"] and
+                  d["ocr_text"].replace(" ", "").upper() != d["true_plate"])
+    print(f"  {len(dataset)} captures, {misread} misread by the OCR; {len(typed)} typed queries")
 
     # ---- one build id over every source, so a mismatch anywhere shows up ----
     per_source = {}
@@ -176,17 +197,18 @@ Everything else is in README-NODE.md.
         size = os.path.getsize(archive) / 1024
         print(f"  dist/node-{name}.zip   {per_source[name]['rows']:>6} rows   {size:>7.0f} KB")
 
-    # Databases that moved to a teammate should not also sit here, or a node
-    # being down could be masked by a stale copy nobody remembers is there.
-    stale = []
-    for name in remote:
-        path = os.path.join(HERE, NODES[name]["db"])
-        if os.path.exists(path):
-            os.replace(path, path + ".shipped")
-            stale.append(NODES[name]["db"])
-    if stale:
-        print(f"\n  moved aside (now owned by a teammate): "
-              f"{', '.join(s + '.shipped' for s in stale)}")
+    # Part A moved shipped databases aside. Part B keeps them: all-local
+    # fallback mode needs them, and a source with a URL in .env never falls
+    # back to its local file, so a down node cannot be masked by a stale copy.
+
+    if not skip_train:
+        try:
+            from matching import train as matcher_train
+        except ImportError:
+            print("\n  matcher training module not present yet; run: python -m matching.train")
+        else:
+            print("\nTraining and evaluating the matcher")
+            matcher_train.main([])
 
     print(f"""
 Next
@@ -205,5 +227,9 @@ if __name__ == "__main__":
                     choices=list(NODES),
                     help="sources to keep on this machine (default: camera mot)")
     ap.add_argument("--dist", default="dist")
+    ap.add_argument("--match-reads", type=int, default=3000)
+    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--skip-train", action="store_true")
     args = ap.parse_args()
-    build(args.vehicles, tuple(args.local), args.dist)
+    build(args.vehicles, tuple(args.local), args.dist, args.match_reads, args.workers,
+          args.skip_train)

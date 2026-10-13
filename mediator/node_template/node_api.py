@@ -119,7 +119,25 @@ def _schema_digest() -> str:
     return hashlib.sha256(json.dumps(sig, sort_keys=True).encode()).hexdigest()[:12]
 
 
-app = FastAPI(title=f"{NODE_NAME} agency node", version="2.0.0")
+def _data_version() -> str:
+    """
+    Changes whenever the database file is written, by any connection.
+
+    The mediator compares this between calls and rebuilds its plate indexes
+    when it moves, so edits made on this laptop -- through the dashboard, the
+    SQL console, or DB Browser -- are visible to the next query without a
+    restart. A stat() call, so it is cheap enough for the liveness probe.
+    """
+    parts = []
+    for suffix in ("", "-wal", "-journal"):
+        path = DB_PATH + suffix
+        if os.path.exists(path):
+            st = os.stat(path)
+            parts.append(f"{suffix}:{st.st_size}:{st.st_mtime_ns}")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:12]
+
+
+app = FastAPI(title=f"{NODE_NAME} agency node", version="3.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 # Row payloads over a tunnel are the bottleneck once requests are batched.
 app.add_middleware(GZipMiddleware, minimum_size=500)
@@ -230,7 +248,8 @@ def health():
         counts = {t: conn.execute(text(f'SELECT COUNT(*) FROM "{t}"')).scalar() for t in TABLES}
     return {"status": "ok", "node": NODE_NAME, "tables": counts,
             "rows": sum(counts.values()), "writable": TOKEN is not None,
-            "build_id": _fingerprint(), "schema_digest": _schema_digest()}
+            "build_id": _fingerprint(), "schema_digest": _schema_digest(),
+            "data_version": _data_version()}
 
 
 @app.get("/auth")
