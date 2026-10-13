@@ -84,7 +84,7 @@ class Resolver:
         self.channel = channel
         self.colour_model = colour_model
         self.scorer = scorer
-        self.index = index or PlateIndex(self.registry)
+        self.index = index if index is not None else PlateIndex(self.registry)
         self._parsed = {}
 
     # -- live maintenance --------------------------------------------------
@@ -249,7 +249,7 @@ class RecordResolver:
         self.registry = registry
         self.channel = channel
         self.scorer = scorer
-        self.index = index or PlateIndex(registry)
+        self.index = index if index is not None else PlateIndex(registry)
         self.by_chassis = {v.get("chassis"): p for p, v in registry.items() if v.get("chassis")}
 
     def refresh_keys(self):

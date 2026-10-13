@@ -166,7 +166,7 @@ class ConditionalLogit:
 
     def fit_temperature(self, examples):
         best_t, best_nll = 1.0, float("inf")
-        for t in np.linspace(0.5, 3.0, 26):
+        for t in np.exp(np.linspace(np.log(0.05), np.log(4.0), 60)):
             self.temperature = t
             nll = -sum(math.log(max(self.probabilities(F, g)[tgt], 1e-12)) for F, g, tgt in examples)
             if nll < best_nll:
