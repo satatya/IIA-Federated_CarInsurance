@@ -200,3 +200,33 @@ class NoisyChannel:
     def load(cls, path: str) -> "NoisyChannel":
         with open(path) as fh:
             return cls.from_json(json.load(fh))
+
+
+class MixtureChannel:
+    """
+    P(observed | truth) when the noise process is unknown: a weighted mixture
+    of channels. A plate typed into the search box may carry OCR-like errors
+    (copied from a camera) or keyboard errors, so typed input is scored under
+    both, and the explanation comes from whichever explains it better.
+    """
+
+    def __init__(self, channels, weights=None):
+        self.channels = list(channels)
+        self.weights = list(weights or [1.0 / len(self.channels)] * len(self.channels))
+        self.name = "+".join(c.name for c in self.channels)
+        self.trained_on = sum(c.trained_on for c in self.channels)
+
+    def cost(self, observed: str, truth: str) -> float:
+        terms = [math.log(w) - ch.cost(observed, truth) for ch, w in zip(self.channels, self.weights)]
+        m = max(terms)
+        return -(m + math.log(sum(math.exp(t - m) for t in terms)))
+
+    def _best(self, observed, truth):
+        return min(self.channels, key=lambda ch: ch.cost(observed, truth))
+
+    def align(self, observed: str, truth: str):
+        return self._best(observed, truth).align(observed, truth)
+
+    def explain(self, observed: str, truth: str):
+        ch = self._best(observed, truth)
+        return [f"{op} [{ch.name}]" for op in ch.explain(observed, truth)]
