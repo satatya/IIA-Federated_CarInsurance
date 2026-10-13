@@ -29,7 +29,7 @@ Decisions:
 | Code | Anomaly |
 |---|---|
 | A1 | camera plate misread |
-| A2 | read that matches no registered vehicle (unregistered vehicle or junk) |
+| A2 | read that matches no registered vehicle (an unregistered vehicle, or unreadable) |
 | A3 | context conflict: cloned plate, or a repaint the register missed |
 | A4 | agency plate that matches no registered vehicle |
 | A5 | format anomaly (case, padding, separators) |
@@ -60,7 +60,7 @@ from source_gateway import SourceGateway, SourceUnavailable
 from .audit import AuditLog
 
 AS_RECORDED, CORRECTED, CONFIRMED = "as_recorded", "corrected", "confirmed"
-JUNK, UNREGISTERED, CLONE = "junk", "unregistered", "clone_suspect"
+JUNK, UNREGISTERED, CLONE = "unreadable", "unregistered", "clone_suspect"
 STATUSES = (AS_RECORDED, CORRECTED, CONFIRMED, JUNK, UNREGISTERED, CLONE)
 ATTRIBUTED = (AS_RECORDED, CORRECTED, CONFIRMED)
 
@@ -84,7 +84,9 @@ AGENCIES = ("rto", "insurance", "police", "camera")
 # written another way (measured: true variants >= 0.81, different people p99 0.75)
 AUTO_NAME, REVIEW_NAME = 0.80, 0.65
 # repaints: prior that a register colour is stale, and the posterior bands
-REPAINT_PRIOR, REPAINT_AUTO, REPAINT_REVIEW = 0.01, 0.95, 0.60
+REPAINT_PRIOR, REPAINT_AUTO, REPAINT_REVIEW = 0.03, 0.95, 0.60
+# an agency record of the colour is right this often
+RECORD_COLOUR_RELIABILITY = 0.90
 
 
 # ======================================================================
@@ -154,14 +156,25 @@ class CleansingEngine:
     # Keeping in step with the sources
     # ------------------------------------------------------------------
     def refresh(self, sources=AGENCIES) -> Dict:
-        """Reload every source whose data version moved. Cheap when nothing changed."""
+        """Reload every source whose data version moved. Cheap when nothing changed:
+        one version probe per source, all in parallel (a stat() for a local file, a
+        /health call for a node)."""
+        from concurrent.futures import ThreadPoolExecutor
+        srcs = [s for s in sources if self.gw.table(s)]
+        versions, errors = {}, {}
+        if srcs:
+            with ThreadPoolExecutor(max_workers=len(srcs), thread_name_prefix="version") as pool:
+                futures = {s: pool.submit(self.gw.version, s) for s in srcs}
+                for s, f in futures.items():
+                    try:
+                        versions[s] = f.result()
+                    except SourceUnavailable as exc:
+                        errors[s] = str(exc)
         changed = {}
         with self._lock:
-            for s in sources:
-                if not self.gw.table(s):
-                    continue
+            self.unavailable.update(errors)
+            for s, v in versions.items():
                 try:
-                    v = self.gw.version(s)
                     if v != self.versions.get(s) or s not in self.tables:
                         self.tables[s] = self.gw.global_rows(s)
                         self.versions[s] = v
@@ -354,13 +367,15 @@ class CleansingEngine:
             if status in (JUNK, UNREGISTERED, CLONE):
                 d["codes"].append("A9")
         elif band == BAND_ABSTAIN:
+            # No registered vehicle is the likely source. The recorded text stays as the
+            # camera read it (only stray spaces and case are cleaned): rewriting it to a
+            # grammar-repaired guess would put a plate nobody saw into the record.
             d["decision"], d["probability"] = AUTO, res["none_probability"]
-            valid = rec if (rec and plate_text.is_valid(rec)) else e["valid_hyp"]
-            if valid:
-                d["mark"], d["want_status"] = valid, UNREGISTERED
-                d["severity"] = "finding"
+            d["mark"] = rec or rec_raw
+            if rec and plate_text.is_valid(rec):
+                d["want_status"], d["severity"] = UNREGISTERED, "finding"
             else:
-                d["mark"], d["want_status"] = (rec or rec_raw), JUNK
+                d["want_status"] = JUNK
             d["codes"].append("A9" if status in (CORRECTED, CONFIRMED) else "A2")
         else:
             d["decision"], d["probability"] = REVIEW, res["best_probability"]
@@ -384,13 +399,23 @@ class CleansingEngine:
         if valid and valid not in self.svc.registry:
             opts.append({"id": "unregistered", "label": f"Unregistered vehicle {valid}",
                          "probability": res["none_probability"], "mark": valid, "status": UNREGISTERED})
-        opts.append({"id": "junk", "label": "Not a readable plate (quarantine)",
+        opts.append({"id": "unreadable", "label": "Not a readable plate (quarantine)",
                      "mark": rec or rec_raw, "status": JUNK})
         opts.append({"id": "keep", "label": "Keep as recorded", "mark": rec_raw, "status": d["status"]})
         return opts
 
     def _clones(self, desired: Dict, decisions):
-        """A3: one plate, two vehicles. Impossible journeys, or a second car seen consistently."""
+        """
+        A3: one plate, two vehicles.
+
+        - Strong evidence: an impossible journey between two sightings, where
+          one of the pair contradicts the register's make or colour and the
+          other does not.
+        - Also strong: two or more sightings that contradict the register's
+          make and agree with each other on colour or make.
+        - Once the other vehicle has a profile, any sighting matching it joins.
+        - A lone sighting that contradicts both make and colour goes to review.
+        """
         by_plate = defaultdict(list)
         for d in desired.values():
             if d["decision"] in (AUTO, "DECIDED") and d["want_status"] in ATTRIBUTED + (CLONE,):
@@ -400,44 +425,84 @@ class CleansingEngine:
         for plate, ds in by_plate.items():
             v = self.svc.registry[plate]
             reg_mm = (v.get("make_canonical"), v.get("model_canonical"))
-            conflicting = []
+            reg_colour = v.get("colour")
+
+            def conflicts(seen, colour):
+                return bool(seen and colour and seen != colour
+                            and self.svc.colour.log_likelihood(seen, colour) < -1.0)
             for d in ds:
                 r = d["row"]
-                seen_mm = context.parse_vehicle(r.get("model"), make_hint=r.get("make"))
-                agree = context.model_agreement(seen_mm, reg_mm)
-                d["seen_mm"] = seen_mm
-                if agree is not None and agree == 0.0:
-                    conflicting.append(d)
-            if not conflicting:
+                d["seen_mm"] = context.parse_vehicle(r.get("model"), make_hint=r.get("make"))
+                d["seen_colour"] = context.colour_family(r.get("colour"))
+                agree = context.model_agreement(d["seen_mm"], reg_mm)
+                d["make_conflict"] = agree is not None and agree == 0.0
+                d["colour_conflict"] = conflicts(d["seen_colour"], reg_colour)
+                # how well this sighting fits the registered vehicle (higher = better)
+                d["fit"] = (0 if d["make_conflict"] else (1 if agree is None else 2)) + \
+                           (0 if d["colour_conflict"] else 1)
+            if not any(d["make_conflict"] or d["colour_conflict"] for d in ds):
                 continue
             timeline = sorted(ds, key=lambda d: str(d["row"].get("sighting_time")))
-            impossible, journeys = set(), []
+            strong, journeys = {}, []
             for a, b in zip(timeline, timeline[1:]):
                 ok, km, kmh = context.travel_feasible(a["row"].get("sighting_place"), a["row"].get("sighting_time"),
                                                       b["row"].get("sighting_place"), b["row"].get("sighting_time"))
-                if not ok:
-                    impossible |= {a["key"], b["key"]}
-                    journeys.append({"from": a["row"].get("sighting_place"), "at": str(a["row"].get("sighting_time")),
-                                     "to": b["row"].get("sighting_place"), "then": str(b["row"].get("sighting_time")),
-                                     "km": km, "implied_kmh": kmh})
-            sig = Counter((d["seen_mm"][0], context.colour_family(d["row"].get("colour"))) for d in conflicting)
+                if ok:
+                    continue
+                j = {"from": a["row"].get("sighting_place"), "at": str(a["row"].get("sighting_time")),
+                     "to": b["row"].get("sighting_place"), "then": str(b["row"].get("sighting_time")),
+                     "km": km, "implied_kmh": kmh}
+                journeys.append(j)
+                odd = a if a["fit"] < b["fit"] else (b if b["fit"] < a["fit"] else None)
+                if odd is not None and (odd["make_conflict"] or odd["colour_conflict"]):
+                    strong[odd["key"]] = j
+            conflicting = [d for d in ds if d["make_conflict"]]
+            makes = Counter(d["seen_mm"][0] for d in conflicting if d["seen_mm"][0])
+            colours = Counter(d["seen_colour"] for d in conflicting if d["seen_colour"] and d["colour_conflict"])
             for d in conflicting:
+                if makes.get(d["seen_mm"][0], 0) >= 2 or colours.get(d["seen_colour"], 0) >= 2:
+                    strong.setdefault(d["key"], None)
+            profile_makes = {d["seen_mm"][0] for d in ds if d["key"] in strong and d["seen_mm"][0]}
+            profile_colours = {d["seen_colour"] for d in ds if d["key"] in strong and d["seen_colour"]
+                               and d["colour_conflict"]}
+            for d in conflicting:
+                if d["key"] not in strong and (d["seen_mm"][0] in profile_makes or d["seen_colour"] in profile_colours):
+                    strong[d["key"]] = None
+            # judge the remaining colour conflicts against the colour the vehicle most
+            # likely has now (a repaint is not a clone), using the sightings not yet
+            # explained as a second vehicle
+            believed = self.colour_posterior(plate, [d["row"] for d in ds if d["key"] not in strong])["best"]
+            for d in ds:
+                d["colour_conflict"] = conflicts(d["seen_colour"], believed or reg_colour)
+            for d in ds:
                 if d["decision"] == "DECIDED":
                     continue
-                s = (d["seen_mm"][0], context.colour_family(d["row"].get("colour")))
-                if d["key"] in impossible or sig[s] >= 2:
-                    r = d["row"]
-                    d["want_status"] = CLONE
-                    d["mark"] = plate
-                    d["codes"] = [c for c in d["codes"] if c != "A5"] + ["A3"]
-                    d["decision"] = AUTO
-                    d["clone"] = {
-                        "registered": {"make": v.get("make_canonical"), "model": v.get("model_canonical"),
-                                       "colour": v.get("colour")},
-                        "seen": {"make": r.get("make"), "model": r.get("model"), "colour": r.get("colour")},
-                        "impossible_journeys": [j for j in journeys if True],
-                        "consistent_other_vehicle_sightings": sig[s],
-                    }
+                weak = d["make_conflict"] and d["colour_conflict"]
+                if d["key"] not in strong and not weak:
+                    continue
+                r = d["row"]
+                d["want_status"] = CLONE
+                d["mark"] = plate
+                d["codes"] = [c for c in d["codes"] if c not in ("A5", "A1")] + ["A3"]
+                d["decision"] = AUTO if d["key"] in strong else REVIEW
+                d["probability"] = None
+                d["clone"] = {
+                    "registered": {"make": reg_mm[0], "model": reg_mm[1], "colour": reg_colour},
+                    "seen": {"make": r.get("make"), "model": r.get("model"), "colour": r.get("colour")},
+                    "impossible_journeys": [strong[d["key"]]] if strong.get(d["key"]) else
+                    [j for j in journeys if r.get("sighting_place") in (j["from"], j["to"])],
+                    "other_sightings_of_the_second_vehicle": sum(
+                        1 for x in conflicting if x is not d and (x["seen_mm"][0] == d["seen_mm"][0]
+                                                                   or x["seen_colour"] == d["seen_colour"])),
+                }
+                if d["decision"] == REVIEW:
+                    d["options"] = [{"id": "clone", "label": f"Another vehicle using {plate} (cloned plate)",
+                                     "mark": plate, "status": CLONE},
+                                    {"id": f"plate:{plate}", "label": f"It is {plate}; the camera misjudged the "
+                                                                      f"vehicle", "mark": plate,
+                                     "status": CONFIRMED},
+                                    {"id": "keep", "label": "Keep as recorded", "mark": d["rec_raw"],
+                                     "status": d["status"]}]
 
     def _read_issue(self, d, mark_col, status_col) -> Optional[Dict]:
         r, res, key = d["row"], d["res"], d["key"]
@@ -451,6 +516,13 @@ class CleansingEngine:
                     "none_probability": res["none_probability"], "bands": res["bands"]}
         if d.get("clone"):
             evidence["clone"] = d["clone"]
+        if d["decision"] == REVIEW and d.get("clone"):
+            c = d["clone"]
+            why = (f"Read {key} shows {d['mark']} on a {_vehicle_text(r.get('colour'), r.get('make'))}, "
+                   f"but {d['mark']} is registered to a {_vehicle_text(c['registered']['colour'], c['registered']['make'])}: "
+                   f"a cloned plate, or the camera misjudged the vehicle.")
+            return self._issue("A3", "camera", key, "read", [], REVIEW, None, why, evidence,
+                               options=d["options"], fingerprint=d["e"]["fp"], codes=d["codes"])
         if d["decision"] == REVIEW:
             top = res["candidates"][0] if res["candidates"] else None
             n_close = sum(1 for c in res["candidates"] if c["probability"] >= 0.05)
@@ -480,8 +552,9 @@ class CleansingEngine:
             j = c["impossible_journeys"]
             why = (f"Read {key} shows {d['mark']} on a {seen}, but {d['mark']} is registered to a "
                    f"{_vehicle_text(reg.get('colour'), _vehicle_text(reg.get('make'), reg.get('model')))}. " +
-                   (f"The same plate was seen {j[0]['km']} km away at an implied {j[0]['implied_kmh']} km/h. "
-                    if j else f"{c['consistent_other_vehicle_sightings']} sightings agree on the other vehicle. ") +
+                   (f"The plate was also seen {j[0]['km']} km away, an implied {j[0]['implied_kmh']} km/h. "
+                    if j else (f"{c['other_sightings_of_the_second_vehicle']} other sightings show the same "
+                               f"second vehicle. " if c['other_sightings_of_the_second_vehicle'] else "")) +
                    "Flagged as a suspected cloned plate and excluded from the vehicle's sightings.")
         elif d["want_status"] == UNREGISTERED:
             why = (f"Read {key} reads {d['mark']}, a valid plate that no register holds "
@@ -507,28 +580,35 @@ class CleansingEngine:
     # ------------------------------------------------------------------
     # RTO register (A3 repaint, A5 format, A7 duplicates)
     # ------------------------------------------------------------------
-    def colour_posterior(self, plate: str) -> Dict:
-        """P(true colour | camera sightings), starting from trust in the register."""
+    def colour_posterior(self, plate: str, seen_rows: Optional[List[Dict]] = None) -> Dict:
+        """P(true colour | camera sightings, police record), starting from trust in the register."""
         v = self.svc.registry.get(plate) or {}
         reg = v.get("colour")
-        seen = [context.colour_family(r.get("colour")) for r in self.attribution.get(plate, [])]
+        rows = self.attribution.get(plate, []) if seen_rows is None else seen_rows
+        seen = [context.colour_family(r.get("colour")) for r in rows]
         seen = [s for s in seen if s]
+        police = [context.colour_family(r.get("colour")) for r in self.tables.get("police", [])
+                  if plate_text.normalise(r.get("vehicle_mark")) == plate]
+        police = [c for c in police if c]
         fams = list(catalog.COLOURS)
         if not reg or reg not in fams:
-            return {"registered": reg, "seen": seen, "best": reg, "posterior": None}
+            return {"registered": reg, "seen": seen, "police": police, "best": reg, "posterior": None}
         logp = {}
         for c in fams:
             prior = (1 - REPAINT_PRIOR) if c == reg else REPAINT_PRIOR / (len(fams) - 1)
             ll = math.log(prior)
             for s in seen:
                 ll += math.log(max(self.svc.colour.p.get(c, {}).get(s, 1e-4), 1e-6))
+            for s in police:
+                ll += math.log(RECORD_COLOUR_RELIABILITY if s == c
+                               else (1 - RECORD_COLOUR_RELIABILITY) / (len(fams) - 1))
             logp[c] = ll
         m = max(logp.values())
         z = sum(math.exp(x - m) for x in logp.values())
         post = {c: math.exp(x - m) / z for c, x in logp.items()}
         best = max(post, key=post.get)
-        return {"registered": reg, "seen": seen, "best": best, "posterior": round(post[best], 4),
-                "p_registered": round(post[reg], 4)}
+        return {"registered": reg, "seen": seen, "police": police, "best": best,
+                "posterior": round(post[best], 4), "p_registered": round(post[reg], 4)}
 
     def _rto(self, decisions) -> List[Dict]:
         rows = self.tables["rto"]

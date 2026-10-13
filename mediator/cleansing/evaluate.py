@@ -70,7 +70,7 @@ def score(engine, report, gt):
             continue
         recorded = plate_text.normalise(r.get("vehicle_mark"))
         if g["kind"] == "junk":
-            kind, want = "junk read", ("status", "junk")
+            kind, want = "junk read", ("status", "unreadable")
         elif g["kind"] == "clone":
             kind, want = "cloned plate sighting", ("status", "clone_suspect")
         elif g["true_plate"] not in reg:
@@ -115,10 +115,19 @@ def score(engine, report, gt):
                 expected[ref].add("typo_of_unregistered")
     group_of = {"typo": "plate", "lowercase": "plate", "inverted_dates": "dates", "duplicate": "duplicate",
                 "name_variant": "owner", "desc_conflict": "description"}
+    doomed = {str(i["key"]) for i in report["issues"] if i["source"] == "insurance" and i["group"] == "duplicate"}
     for ref, r in ins.items():
         its = {i["group"]: i for i in issues.get(("insurance", ref), [])}
         exp = set(expected.get(ref, ()))
-        if not r.get("chassis") and plate_text.normalise(r.get("vehicle_mark")) in reg:
+        truth = next((a["true_plate"] for a in gt["insurance"].get(ref, []) if a["anomaly"] == "typo"),
+                     plate_text.normalise(r.get("vehicle_mark")))
+        if truth not in reg or ref in doomed:
+            # no registered vehicle to compare particulars with (or the row is a duplicate to remove)
+            for a in ("name_variant", "desc_conflict"):
+                if a in exp:
+                    exp.discard(a)
+                    out[f"insurance: {a.replace('_', ' ')}"]["not_applicable_unregistered_or_duplicate"] += 1
+        elif not r.get("chassis"):
             exp.add("missing_chassis")
         group_of["missing_chassis"] = "chassis"
         for a in exp:
@@ -180,8 +189,12 @@ def score(engine, report, gt):
             cp = engine.colour_posterior(rp["plate"])
             c["not_enough_sightings" if len(cp["seen"]) < 2 else "missed"] += 1
         else:
-            good = _new_state(it).get("colour", (it["options"][0].get("changes") or [{}])[0].get("new")) \
-                == rp["true_colour"]
+            proposal = _new_state(it).get("colour")
+            if proposal is None:
+                for o in it["options"]:
+                    for ch in o.get("changes") or []:
+                        proposal = proposal or ch.get("new")
+            good = proposal == rp["true_colour"]
             c[("auto_" if it["decision"] == "AUTO" else "review_") + ("correct" if good else "wrong")] += 1
     return {k: dict(v) for k, v in out.items()}
 
@@ -197,7 +210,7 @@ def settle_reviews(engine, report, gt):
         if issue["source"] == "camera":
             g = gt["reads"].get(str(issue["key"]), {})
             for o in issue["options"]:
-                if g.get("kind") == "junk" and o["id"] == "junk":
+                if g.get("kind") == "junk" and o["id"] == "unreadable":
                     choice = o["id"]
                 elif g.get("kind") == "clone" and o["id"] == "clone":
                     choice = o["id"]
@@ -217,14 +230,14 @@ def settle_reviews(engine, report, gt):
             if truth in engine.svc.registry:
                 choice = next((o["id"] for o in issue["options"] if o["id"] == f"plate:{truth}"), "keep")
         elif issue["group"] == "colour" and issue["source"] == "rto":
-            truth = next((rp["true_colour"] for rp in gt["repaints"]
-                          if rp["plate"] == plate_text.normalise(issue["evidence"]["sightings"][0]["read"]
-                                                                if False else "")), None)
-            choice = "apply" if any(rp for rp in gt["repaints"]
-                                    if str(issue["key"]).replace("-", "").replace(" ", "") ==
-                                    rp["plate"]) else "keep"
+            plate = plate_text.normalise(str(issue["key"]))
+            choice = "apply" if any(rp["plate"] == plate for rp in gt["repaints"]) else "keep"
+        elif issue["source"] == "insurance" and issue["group"] in ("owner", "description"):
+            wanted = {"owner": "name_variant", "description": "desc_conflict"}[issue["group"]]
+            injected = any(a["anomaly"] == wanted for a in gt["insurance"].get(str(issue["key"]), []))
+            choice = "apply" if injected else "keep"
         else:
-            choice = "apply" if any(o["id"] == "apply" for o in issue["options"]) else "keep"
+            choice = "keep"
         res = engine.review(issue["id"], choice, note="settled by the evaluation from ground truth")
         settled[f"{issue['code']}:{choice.split(':')[0]}:{'ok' if res.get('ok') else 'failed'}"] += 1
     return dict(settled)
@@ -250,8 +263,15 @@ def main(argv=None):
         t1 = time.time()
         rescan = engine.scan()
         rescan_seconds = round(time.time() - t1, 2)
-        settled = settle_reviews(engine, rescan, gt)
-        final = engine.scan()
+        settled = Counter()
+        current = rescan
+        for _ in range(3):                    # settling one review can raise another
+            if not current["summary"]["needs_review"]:
+                break
+            settled.update(settle_reviews(engine, current, gt))
+            current = engine.scan()
+        final = current
+        settled = dict(settled)
         report = {
             "built": time.strftime("%Y-%m-%d %H:%M"),
             "first_scan": first["summary"], "first_scan_seconds": first["seconds"],

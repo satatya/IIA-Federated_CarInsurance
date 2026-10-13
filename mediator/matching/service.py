@@ -73,6 +73,11 @@ class MatchService:
         self.mixture = MixtureChannel([self.ocr, self.typing])
         with open(os.path.join(models_dir, "colour_model.json")) as fh:
             self.colour = context.ColourModel.from_json(json.load(fh))
+        self.vehicle = None
+        vm = os.path.join(models_dir, "vehicle_model.json")
+        if os.path.exists(vm):
+            with open(vm) as fh:
+                self.vehicle = context.VehicleModel.from_json(json.load(fh))
         self.read_scorer = ConditionalLogit.load(os.path.join(models_dir, "scorer_read.json"))
         self.record_scorer = ConditionalLogit.load(os.path.join(models_dir, "scorer_record.json"))
         self.registry: Dict[str, Dict] = {}
@@ -82,8 +87,10 @@ class MatchService:
         self._build()
 
     def _build(self):
-        self.reads = Resolver(self.registry, self.ocr, self.colour, self.read_scorer, index=self.index)
-        self.typed = Resolver(self.registry, self.mixture, self.colour, self.read_scorer, index=self.index)
+        self.reads = Resolver(self.registry, self.ocr, self.colour, self.read_scorer, index=self.index,
+                              vehicle_model=self.vehicle)
+        self.typed = Resolver(self.registry, self.mixture, self.colour, self.read_scorer, index=self.index,
+                              vehicle_model=self.vehicle)
         # the read resolvers keep their own dict; point them all at one register
         self.reads.registry = self.typed.registry = self.registry
         self.records = RecordResolver(self.registry, self.typing, self.record_scorer, index=self.index)

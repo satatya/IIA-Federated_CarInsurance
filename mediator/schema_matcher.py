@@ -512,7 +512,7 @@ def _share(values, test):
 
 
 # The cleansing engine's status vocabulary (cleansing/engine.py writes these).
-QUALITY_STATUSES = {"as_recorded", "corrected", "confirmed", "junk", "unregistered",
+QUALITY_STATUSES = {"as_recorded", "corrected", "confirmed", "unreadable", "unregistered",
                     "clone_suspect"}
 
 
