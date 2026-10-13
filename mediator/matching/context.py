@@ -131,6 +131,85 @@ def model_agreement(a: Tuple[Optional[str], Optional[str]],
     return None
 
 
+MODEL_CATEGORIES = ("same model", "sibling model", "same make", "different vehicle", "no evidence")
+TYPE_CATEGORIES = ("agrees", "differs", "no evidence")
+
+
+def agreement_category(seen_mm, true_mm) -> str:
+    a = model_agreement(seen_mm, true_mm)
+    if a is None:
+        return "no evidence"
+    if a == 1.0:
+        return "same model"
+    if a == 0.5:
+        return "sibling model"
+    if a > 0.0:
+        return "same make"
+    return "different vehicle"
+
+
+def type_category(seen_type, true_type) -> str:
+    t = type_agreement(seen_type, true_type)
+    return "no evidence" if t is None else ("agrees" if t else "differs")
+
+
+class VehicleModel:
+    """
+    How much what the camera saw (make, model, body type) says about identity,
+    learned as likelihood ratios:
+
+        llr(category) = log P(category | the read is this vehicle)
+                      - log P(category | the read is another vehicle)
+
+    The camera's classifier errs (a sibling model 12% of the time, another
+    make 3%), so "different vehicle" is strong evidence but not proof, and
+    "sibling model" is mild support. A linear 0/0.5/1 score cannot express
+    that; a learned ratio can.
+    """
+
+    def __init__(self, alpha: float = 1.0):
+        self.alpha = alpha
+        self.model_llr = {c: 0.0 for c in MODEL_CATEGORIES}
+        self.type_llr = {c: 0.0 for c in TYPE_CATEGORIES}
+        self.trained_on = 0
+
+    def _ratios(self, pos: Counter, neg: Counter, cats) -> Dict[str, float]:
+        npos, nneg, k = sum(pos.values()), sum(neg.values()), len(cats)
+        out = {}
+        for c in cats:
+            pp = (pos.get(c, 0) + self.alpha) / (npos + self.alpha * k)
+            pn = (neg.get(c, 0) + self.alpha) / (nneg + self.alpha * k)
+            out[c] = 0.0 if c == "no evidence" else math.log(pp / pn)
+        return out
+
+    def fit(self, positives, negatives) -> "VehicleModel":
+        """positives / negatives: (model category, type category) pairs."""
+        positives, negatives = list(positives), list(negatives)
+        self.model_llr = self._ratios(Counter(m for m, _ in positives), Counter(m for m, _ in negatives),
+                                      MODEL_CATEGORIES)
+        self.type_llr = self._ratios(Counter(t for _, t in positives), Counter(t for _, t in negatives),
+                                     TYPE_CATEGORIES)
+        self.trained_on = len(positives)
+        return self
+
+    def model_evidence(self, seen_mm, true_mm) -> float:
+        return self.model_llr.get(agreement_category(seen_mm, true_mm), 0.0)
+
+    def type_evidence(self, seen_type, true_type) -> float:
+        return self.type_llr.get(type_category(seen_type, true_type), 0.0)
+
+    def to_json(self):
+        return {"alpha": self.alpha, "model_llr": self.model_llr, "type_llr": self.type_llr,
+                "trained_on": self.trained_on}
+
+    @classmethod
+    def from_json(cls, data):
+        m = cls(data.get("alpha", 1.0))
+        m.model_llr, m.type_llr = data["model_llr"], data["type_llr"]
+        m.trained_on = data.get("trained_on", 0)
+        return m
+
+
 def body_type_of(model: Optional[str]) -> Optional[str]:
     e = catalog.model_entry(model) if model else None
     return e[2] if e else None
