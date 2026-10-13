@@ -1,56 +1,47 @@
 """
-Source database generator
-=========================
+Source database generator, version 2 (Part B)
+============================================
 Builds five autonomous SQLite databases that stand in for five agencies which
-have never coordinated on a schema.
+have never coordinated on a schema, plus the evidence Part B needs.
 
-Design commitments, each of which the integration layer has to earn back:
+Part A's commitments still hold:
 
-1. No two sources name the registration mark the same way, and none of them
-   uses a name the schema matcher has been told about in advance.
-       rto        vehicle_register.registration_mark
-       insurance  motor_policy.insured_vehicle_no
-       police     theft_and_scrap_register.plate_marking
-       camera     anpr_read.observed_mark
+1. No two sources name the registration mark the same way, and none uses a name
+   the schema matcher has been told about in advance.
+       rto        vehicle_register.registration_mark   DL-3-CAB-1234
+       insurance  motor_policy.insured_vehicle_no      DL 3 CAB 1234
+       police     theft_and_scrap_register.plate_marking  DL3CAB1234
+       camera     anpr_read.observed_mark               DL3CAB1234 (as read)
        mot        compliance_report.subject_mark
+2. Coverage is ragged; absence of a row is evidence, not an error.
+3. Insurance is a dated history with gaps.
+4. mot.db is the reporting sink.
 
-2. Each source stores the mark in its own format (hyphenated, spaced, compact,
-   mixed case, stray whitespace). A naive equi-join across the raw columns
-   returns almost nothing — see verify.py.
+Part B adds context and noise:
 
-3. Coverage is ragged. A vehicle present in one source is not guaranteed to be
-   present in another:
-       - vehicles with no policy row at all  -> genuinely never insured
-       - vehicles absent from the RTO register -> unregistered or cloned plate
-       - the police register only holds vehicles with something to report
-       - some camera reads are OCR-corrupted and match no known vehicle
-
-4. Insurance is a history, not a flag. A vehicle can hold several consecutive
-   policies with gaps between them, so "was this vehicle insured?" is only
-   answerable with respect to a point in time.
-
-5. mot.db is the reporting sink required by the brief. It is seeded with a few
-   historical findings and then written to by the mediator at run time.
+* make, model and colour, each in the agency's own vocabulary;
+* a rendered image for every camera read, whose real OCR output *is* the
+  recorded plate (so the noise is what an OCR engine actually does);
+* the camera's own make/model/colour classifier, with realistic confusions;
+* deliberately injected anomalies -- near-twin plates, mistyped agency plates,
+  name and description variants, inverted dates, duplicates, cloned plates,
+  repainted vehicles, junk reads -- each recorded in ground_truth.json, which
+  stays on the mediator and is used only to evaluate.
 """
+from __future__ import annotations
 
 import json
 import os
 import random
 import string
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from sqlalchemy import (
-    Boolean, Column, Date, DateTime, Float, Integer, String,
-    create_engine,
-)
-from sqlalchemy.orm import declarative_base, sessionmaker
 from faker import Faker
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, Integer, String, create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
 
-import plate as plate_util
-
-fake = Faker("en_IN")
-Faker.seed(20250916)
-random.seed(20250916)
+import catalog
+from matching import plate_text
 
 RTOBase = declarative_base()
 InsuranceBase = declarative_base()
@@ -60,30 +51,36 @@ MoTBase = declarative_base()
 
 
 # ======================================================================
-# Schemas — deliberately divergent vocabulary across the five agencies
+# Schemas -- deliberately divergent vocabulary across the five agencies
 # ======================================================================
 
 class VehicleRegister(RTOBase):
     """Regional Transport Office register of registered vehicles."""
     __tablename__ = "vehicle_register"
-    registration_mark = Column(String, primary_key=True)   # DL-3C-AB-1234
+    registration_mark = Column(String, primary_key=True)    # DL-3-CAB-1234
     holder_name = Column(String)
     body_type = Column(String)
     first_reg_on = Column(Date)
     frame_serial = Column(String, unique=True)
     fuel = Column(String)
+    maker = Column(String)                                  # MARUTI SUZUKI
+    model_name = Column(String)                             # SWIFT VXI
+    body_colour = Column(String)                            # PEARL ARCTIC WHITE
 
 
 class MotorPolicy(InsuranceBase):
     """Insurer consortium policy ledger. One row per policy, not per vehicle."""
     __tablename__ = "motor_policy"
     policy_ref = Column(String, primary_key=True)
-    insured_vehicle_no = Column(String, index=True)         # DL 3C AB 1234
+    insured_vehicle_no = Column(String, index=True)         # DL 3 CAB 1234
     underwriter = Column(String)
     cover_from = Column(Date)
     cover_upto = Column(Date)
     policy_state = Column(String)
     cover_kind = Column(String)
+    insured_name = Column(String)
+    vehicle_desc = Column(String)                           # MARUTI SWIFT VXI
+    chassis_no = Column(String, nullable=True)
 
 
 class TheftAndScrapRegister(PoliceBase):
@@ -96,23 +93,33 @@ class TheftAndScrapRegister(PoliceBase):
     shredded = Column(Boolean)
     shred_cert = Column(String, nullable=True)
     last_amended = Column(DateTime)
+    vehicle_desc = Column(String, nullable=True)
+    vehicle_colour = Column(String, nullable=True)
 
 
 class AnprRead(CameraBase):
     """Roadside automatic number plate recognition reads."""
     __tablename__ = "anpr_read"
     read_id = Column(Integer, primary_key=True, autoincrement=True)
-    observed_mark = Column(String, index=True)              # DL3CAB1234
+    observed_mark = Column(String, index=True)              # recorded plate (may be cleansed)
     gantry_location = Column(String)
     observed_on = Column(DateTime)
     read_score = Column(Float)
+    frame_ref = Column(String)                              # frames/R000123.jpg
+    ocr_text = Column(String)                               # raw OCR output, never edited
+    ocr_passes = Column(String)                             # JSON: four enhancement passes
+    seen_colour = Column(String)
+    seen_make = Column(String)
+    seen_model = Column(String)
+    seen_type = Column(String)
+    cleanse_status = Column(String, nullable=True)
 
 
 class ComplianceReport(MoTBase):
     """Ministry of Transportation sink. Findings raised against vehicles."""
     __tablename__ = "compliance_report"
     report_ref = Column(String, primary_key=True)
-    subject_mark = Column(String, index=True)               # DL3CAB1234
+    subject_mark = Column(String, index=True)
     finding = Column(String)
     severity = Column(String)
     decision_confidence = Column(Float)
@@ -143,210 +150,557 @@ def _fresh_sessions(db_dir="."):
 
 
 # ======================================================================
-# Plate minting
+# Reference data
 # ======================================================================
 
-STATE_CODES = ["DL", "HR", "UP", "MH", "KA", "TN", "WB", "GJ", "RJ", "PB"]
+STATE_WEIGHTS = {"DL": 0.40, "HR": 0.12, "UP": 0.12, "MH": 0.07, "KA": 0.06, "RJ": 0.06,
+                 "PB": 0.05, "TN": 0.04, "WB": 0.04, "GJ": 0.04}
+SERIES_LETTERS = "ABCDEFGHJKLMNPRSTUVWXYZ"   # I and O are not issued in series
+
+GANTRIES = {
+    "NH-48 Gurugram toll plaza": (28.4595, 77.0266),
+    "Ring Road Lajpat Nagar gantry": (28.5677, 77.2433),
+    "Outer Ring Road Mayapuri": (28.6366, 77.1283),
+    "NH-24 Ghaziabad border": (28.6280, 77.3277),
+    "DND Flyway Sector 15": (28.5722, 77.2909),
+    "Airport Express T3 approach": (28.5562, 77.1000),
+    "Yamuna Expressway km 42": (28.3670, 77.5410),
+    "Noida Sector 62 junction": (28.6270, 77.3650),
+    "Mumbai WEH Andheri": (19.1136, 72.8697),
+    "Bengaluru Electronic City": (12.8452, 77.6602),
+    "Jaipur Ajmer Road": (26.8900, 75.7400),
+}
+NCR_GANTRIES = list(GANTRIES)[:8]
+HOME_GANTRY = {"MH": "Mumbai WEH Andheri", "KA": "Bengaluru Electronic City",
+               "RJ": "Jaipur Ajmer Road"}
+
+UNDERWRITERS = ["SecureDrive General", "AutoGuard Ltd", "SafeJourney Assurance",
+                "National Vehicle Insurers", "Bharat Motor Cover"]
+COVER_KINDS = ["Comprehensive", "Third party only", "Third party fire and theft"]
+QUALITY_MIX = {"good": 0.45, "fair": 0.25, "poor": 0.20, "bad": 0.10}
+
+# Same-class glyph pairs a camera confuses: two real plates differing only by
+# one of these are the hardest case for any string measure.
+TWIN_LETTERS = [("B", "E"), ("O", "Q"), ("C", "G"), ("E", "F"), ("P", "R"), ("U", "V"),
+                ("M", "N"), ("D", "O"), ("H", "N"), ("K", "X")]
+TWIN_DIGITS = [("3", "8"), ("1", "7"), ("5", "6"), ("6", "8"), ("0", "8"), ("2", "7"), ("4", "9")]
+
+WMI = {"Maruti Suzuki": "MA3", "Hyundai": "MAL", "Tata": "MAT", "Mahindra": "MA1",
+       "Honda": "MAK", "Toyota": "MBJ", "Kia": "MZB", "Hero": "MBL", "TVS": "MD6",
+       "Bajaj": "MD2", "Royal Enfield": "ME3", "Ashok Leyland": "MB1", "Eicher": "MC2"}
+
+KEYBOARD = {
+    "Q": "WA", "W": "QES", "E": "WRD", "R": "ETF", "T": "RYG", "Y": "TUH", "U": "YIJ",
+    "I": "UOK", "O": "IPL", "P": "OL", "A": "QSZ", "S": "ADWX", "D": "SFEC", "F": "DGRV",
+    "G": "FHTB", "H": "GJYN", "J": "HKUM", "K": "JLI", "L": "KO", "Z": "AX", "X": "ZCS",
+    "C": "XVD", "V": "CBF", "B": "VNG", "N": "BMH", "M": "NJ",
+    "1": "2Q", "2": "13W", "3": "24E", "4": "35R", "5": "46T", "6": "57Y", "7": "68U",
+    "8": "79I", "9": "80O", "0": "9P",
+}
 
 
-def _mint_plate(used):
+# ======================================================================
+# Small generators
+# ======================================================================
+
+def _weighted(rng, mix):
+    keys, weights = zip(*mix.items())
+    return rng.choices(keys, weights=weights, k=1)[0]
+
+
+def _mint_plate(rng, used):
     while True:
-        mark = "{}{:02d}{}{:04d}".format(
-            random.choice(STATE_CODES),
-            random.randint(1, 99),
-            "".join(random.choices(string.ascii_uppercase, k=random.choice([1, 2, 2, 3]))),
-            random.randint(1, 9999),
-        )
-        if mark not in used:
+        state = _weighted(rng, STATE_WEIGHTS)
+        mark = "{}{}{}{:04d}".format(
+            state,
+            rng.choice([str(rng.randint(1, 9)), f"{rng.randint(1, 99):02d}"]),
+            "".join(rng.choices(SERIES_LETTERS, k=rng.choice([1, 2, 2, 3]))),
+            rng.randint(1, 9999))
+        if mark not in used and plate_text.is_valid(mark):
             used.add(mark)
             return mark
 
 
-def _corrupt(mark):
-    """Flip one glyph to its OCR lookalike, simulating a bad read."""
-    swaps = {"O": "0", "0": "O", "I": "1", "1": "I", "S": "5", "5": "S",
-             "B": "8", "8": "B", "Z": "2", "2": "Z", "G": "6", "6": "G"}
-    positions = [i for i, ch in enumerate(mark) if ch in swaps]
-    if not positions:
-        return mark
-    i = random.choice(positions)
-    return mark[:i] + swaps[mark[i]] + mark[i + 1:]
+def _twin_of(rng, mark, used):
+    """A different, valid plate one same-class lookalike away from `mark`."""
+    positions = list(range(len(mark)))
+    rng.shuffle(positions)
+    for i in positions:
+        ch = mark[i]
+        pairs = TWIN_DIGITS if ch.isdigit() else TWIN_LETTERS
+        options = [b if a == ch else a for a, b in pairs if ch in (a, b)]
+        rng.shuffle(options)
+        for o in options:
+            cand = mark[:i] + o + mark[i + 1:]
+            if cand not in used and plate_text.is_valid(cand):
+                used.add(cand)
+                return cand
+    return None
+
+
+def _pick_model(rng, exclude_make=None, exclude_model=None):
+    body = _weighted(rng, catalog.BODY_MIX)
+    options = [m for m in catalog.MODELS if m[2] == body and m[1] != exclude_model
+               and m[0] != exclude_make]
+    if not options:
+        options = [m for m in catalog.MODELS if m[1] != exclude_model]
+    return rng.choice(options)
+
+
+def _pick_colour(rng, body, exclude=None):
+    mix = dict(catalog.COLOUR_MIX)
+    if body == "Bus":
+        mix = {"YELLOW": 0.6, "WHITE": 0.3, "BLUE": 0.1}
+    if exclude:
+        mix.pop(exclude, None)
+    fam = _weighted(rng, mix)
+    return fam, rng.choice(catalog.COLOURS[fam])
+
+
+def _chassis(rng, make):
+    return WMI.get(make, "MA0") + "".join(rng.choices(string.ascii_uppercase + string.digits, k=14))
+
+
+def _fuel(rng, body):
+    if body == "Motorcycle":
+        return rng.choice(["Petrol", "Petrol", "Petrol", "Electric"])
+    if body in ("Bus", "Goods carrier"):
+        return rng.choice(["Diesel", "Diesel", "CNG"])
+    return rng.choice(["Petrol", "Petrol", "Diesel", "CNG", "Electric", "Hybrid"])
+
+
+def _name_variant(rng, name):
+    """How a back-office clerk might write the same person's name."""
+    parts = name.split()
+    kind = rng.choice(["initial", "reorder", "translit", "translit", "typo"])
+    if kind == "initial" and len(parts) >= 2:
+        return f"{parts[0][0]}. {' '.join(parts[1:])}", kind
+    if kind == "reorder" and len(parts) >= 2:
+        return f"{parts[-1]} {' '.join(parts[:-1])}", kind
+    if kind == "translit":
+        rules = [("v", "w"), ("w", "v"), ("ee", "i"), ("i", "ee"), ("oo", "u"), ("sh", "s"),
+                 ("th", "t"), ("bh", "b"), ("a", "aa"), ("tt", "t"), ("ph", "f")]
+        rng.shuffle(rules)
+        low = name
+        for a, b in rules:
+            idx = low.lower().find(a)
+            if idx > 0:
+                seg = low[idx:idx + len(a)]
+                rep = b.upper() if seg.isupper() else b
+                return low[:idx] + rep + low[idx + len(a):], kind
+    # typo: swap two adjacent letters inside a word
+    i = rng.randrange(1, max(2, len(name) - 2))
+    if name[i].isalpha() and name[i + 1].isalpha():
+        return name[:i] + name[i + 1] + name[i] + name[i + 2:], "typo"
+    return name[:i] + name[i + 1:], "typo"
+
+
+def _typo_plate(rng, mark, avoid):
+    """A data-entry error on a canonical mark (never another real plate)."""
+    for _ in range(30):
+        kind = rng.choice(["swap", "drop", "double", "neighbour"])
+        i = rng.randrange(len(mark) - 1)
+        if kind == "swap":
+            cand = mark[:i] + mark[i + 1] + mark[i] + mark[i + 2:]
+        elif kind == "drop":
+            cand = mark[:i] + mark[i + 1:]
+        elif kind == "double":
+            cand = mark[:i] + mark[i] + mark[i:]
+        else:
+            ch = mark[i]
+            cand = mark[:i] + rng.choice(KEYBOARD.get(ch, ch)) + mark[i + 1:]
+        if cand != mark and cand not in avoid:
+            return cand, kind
+    return None, None
+
+
+def _insurer_desc(rng, make, model, trim):
+    styles = [
+        lambda: f"{make.upper()} {model.upper()} {trim.upper()}",
+        lambda: f"{make.split()[0].upper()} {model.upper()} {trim.upper()}",
+        lambda: f"{model} ({make.split()[0]})",
+        lambda: f"{make} {model}",
+        lambda: f"{model.upper()} {trim}",
+    ]
+    return rng.choice(styles)()
+
+
+def _gantry_for(rng, mark):
+    home = HOME_GANTRY.get(mark[:2])
+    if home and rng.random() < 0.35:
+        return home
+    return rng.choice(NCR_GANTRIES)
+
+
+def _camera_classifier(rng, true_make, true_model, true_body, true_colour):
+    """What the roadside camera's vehicle classifier reports."""
+    seen_colour = _weighted(rng, catalog.CAMERA_COLOUR_CONFUSION[true_colour])
+    outcome = _weighted(rng, catalog.CAMERA_MODEL_ERRORS)
+    entry = catalog.model_entry(true_model)
+    if outcome == "correct":
+        make, model = true_make, true_model
+    elif outcome == "sibling" and entry and entry[4]:
+        model = rng.choice(entry[4])
+        sib = catalog.model_entry(model)
+        make = sib[0] if sib else true_make
+    elif outcome == "same_make" and len(catalog.models_of(true_make)) > 1:
+        model = rng.choice([m for m in catalog.models_of(true_make) if m != true_model])
+        make = true_make
+    elif outcome == "other_make":
+        other = rng.choice([m for m in catalog.MODELS if m[0] != true_make and m[2] == true_body]
+                           or catalog.MODELS)
+        make, model = other[0], other[1]
+    else:
+        make, model = "UNKNOWN", "UNKNOWN"
+    seen_type = true_body if rng.random() < catalog.CAMERA_TYPE_ACCURACY else "UNKNOWN"
+    return seen_colour, make, model, seen_type
 
 
 # ======================================================================
-# Generation
+# Fleet
 # ======================================================================
 
-BODY_TYPES = ["Sedan", "Hatchback", "SUV", "Motorcycle", "Goods carrier", "Bus"]
-FUELS = ["Petrol", "Diesel", "CNG", "Electric", "Hybrid"]
-UNDERWRITERS = ["SecureDrive General", "AutoGuard Ltd", "SafeJourney Assurance",
-                "National Vehicle Insurers", "Bharat Motor Cover"]
-COVER_KINDS = ["Comprehensive", "Third party only", "Third party fire and theft"]
-GANTRIES = ["NH-48 Gurugram toll plaza", "Ring Road Lajpat Nagar gantry",
-            "Outer Ring Road Mayapuri", "NH-24 Ghaziabad border",
-            "DND Flyway Sector 15", "Airport Express T3 approach",
-            "Yamuna Expressway km 42", "Noida Sector 62 junction"]
+def _build_fleet(rng, fake, num_vehicles, n_twins):
+    used = set()
+    base = [_mint_plate(rng, used) for _ in range(num_vehicles - n_twins)]
+    fleet = {}
+    for mark in base:
+        make, model, body, trims, _ = _pick_model(rng)
+        fam, paint = _pick_colour(rng, body)
+        fleet[mark] = {"plate": mark, "make": make, "model": model, "trim": rng.choice(trims),
+                       "body_type": body, "colour": fam, "paint": paint,
+                       "owner": fake.name(), "chassis": _chassis(rng, make),
+                       "fuel": _fuel(rng, body), "twin_of": None}
+    twins = []
+    for mark in rng.sample(base, n_twins):
+        twin = _twin_of(rng, mark, used)
+        if not twin:
+            continue
+        a = fleet[mark]
+        make, model, body, trims, _ = _pick_model(rng, exclude_make=a["make"], exclude_model=a["model"])
+        fam, paint = _pick_colour(rng, body, exclude=a["colour"])
+        fleet[twin] = {"plate": twin, "make": make, "model": model, "trim": rng.choice(trims),
+                       "body_type": body, "colour": fam, "paint": paint,
+                       "owner": fake.name(), "chassis": _chassis(rng, make),
+                       "fuel": _fuel(rng, body), "twin_of": mark}
+        a["twin_of"] = twin
+        twins.append([mark, twin])
+    return fleet, twins
 
 
-def generate(num_vehicles=1000, db_dir="."):
+# ======================================================================
+# Camera reads: render, OCR, classify
+# ======================================================================
+
+def _ocr_jobs(jobs, frames_dir, workers):
+    """Render and OCR each job; returns {job_id: result}. Parallel when possible."""
+    from matching import ocr_batch
+    return ocr_batch.run(jobs, frames_dir, workers)
+
+
+def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
+             n_twins=30, n_clones=6, n_repaints=5, n_junk=20, workers=2):
+    rng = random.Random(seed)
+    fake = Faker("en_IN")
+    Faker.seed(seed)
+    frames_dir = frames_dir or os.path.join(db_dir, "frames")
+    os.makedirs(frames_dir, exist_ok=True)
+    for f in os.listdir(frames_dir):
+        if f.endswith(".jpg"):
+            os.remove(os.path.join(frames_dir, f))
+
     s = _fresh_sessions(db_dir)
     today = date.today()
-    used = set()
-    marks = [_mint_plate(used) for _ in range(num_vehicles)]
+    fleet, twins = _build_fleet(rng, fake, num_vehicles, n_twins)
+    marks = sorted(fleet)
+    twin_marks = {m for pair in twins for m in pair}
 
-    # ---- how each vehicle is distributed across the sources ----
-    #
-    # A vehicle is only registered, insured, or on the police register if the
-    # relevant agency happens to hold a record for it. That raggedness is the
-    # point: absence of a row is evidence, not an error.
-    registered = set(random.sample(marks, int(num_vehicles * 0.96)))
-    unregistered = [m for m in marks if m not in registered]
-    ever_insured = set(random.sample(marks, int(num_vehicles * 0.82)))
-    never_insured = [m for m in marks if m not in ever_insured]
+    # ---- coverage ----
+    others = [m for m in marks if m not in twin_marks]
+    unregistered = set(rng.sample(others, int(num_vehicles * 0.04)))
+    registered = [m for m in marks if m not in unregistered]
+    ever_insured = set(rng.sample(marks, int(num_vehicles * 0.82)))
 
-    stats = {
-        "vehicles": num_vehicles,
-        "registered": len(registered),
-        "unregistered": len(unregistered),
-        "never_insured": len(never_insured),
-    }
+    gt = {"seed": seed, "vehicles": {}, "reads": {}, "insurance": {}, "police": {},
+          "twins": twins, "clones": [], "repaints": [], "junk_reads": []}
+
+    # ---- repainted and cloned vehicles ----
+    reg_plain = [m for m in registered if m not in twin_marks]
+    repainted = rng.sample(reg_plain, n_repaints)
+    for m in repainted:
+        v = fleet[m]
+        new_fam, new_paint = _pick_colour(rng, v["body_type"], exclude=v["colour"])
+        v["registered_colour"], v["registered_paint"] = v["colour"], v["paint"]
+        v["colour"], v["paint"] = new_fam, new_paint          # what the road sees now
+        gt["repaints"].append({"plate": m, "rto_colour": v["registered_colour"], "true_colour": new_fam})
+    cloned = rng.sample([m for m in reg_plain if m not in repainted], n_clones)
+
+    for m in marks:
+        v = fleet[m]
+        gt["vehicles"][m] = {k: v[k] for k in ("make", "model", "trim", "body_type", "colour",
+                                                "owner", "chassis", "twin_of")}
+        gt["vehicles"][m]["registered"] = m not in unregistered
+        gt["vehicles"][m]["rto_colour"] = v.get("registered_colour", v["colour"])
 
     # ---- 1. RTO register ----
-    for mark in marks:
-        if mark not in registered:
-            continue
+    for m in registered:
+        v = fleet[m]
         s["rto"].add(VehicleRegister(
-            registration_mark=plate_util.as_hyphenated(mark),
-            holder_name=fake.name(),
-            body_type=random.choice(BODY_TYPES),
+            registration_mark=plate_text.format_as(m, "hyphenated"),
+            holder_name=v["owner"],
+            body_type=v["body_type"],
             first_reg_on=fake.date_between(start_date="-14y", end_date="-30d"),
-            frame_serial="MA3" + "".join(random.choices(string.ascii_uppercase + string.digits, k=14)),
-            fuel=random.choice(FUELS),
+            frame_serial=v["chassis"],
+            fuel=v["fuel"],
+            maker=v["make"].upper(),
+            model_name=f"{v['model'].upper()} {v['trim'].upper()}",
+            body_colour=v.get("registered_paint", v["paint"]).upper(),
         ))
 
-    # ---- 2. Insurance ledger: a history of policies, with gaps ----
+    # ---- 2. Insurance ledger ----
+    all_plates = set(marks)
     policy_seq = 0
-    lapsed_now = 0
-    for mark in marks:
-        if mark not in ever_insured:
+    stats_ins = {"typo": 0, "lowercase": 0, "inverted_dates": 0, "duplicate": 0,
+                 "name_variant": 0, "desc_conflict": 0, "missing_chassis": 0}
+    for m in marks:
+        if m not in ever_insured:
             continue
-        # Walk forward in time issuing consecutive annual policies. A gap
-        # between two policies means the vehicle was uninsured in between.
-        #
-        # Two thirds of insured vehicles are given a history that reaches the
-        # present; the rest lapsed at some point and were never renewed. Both
-        # populations matter: the first proves the temporal check accepts valid
-        # cover, the second proves it rejects stale cover.
-        currently_covered = random.random() < 0.66
-        if currently_covered:
-            cursor = today - timedelta(days=random.randint(30, 340))
-        else:
-            cursor = today - timedelta(days=random.randint(500, 2200))
-        cover_upto = cursor
-        for _ in range(random.randint(1, 3)):
+        v = fleet[m]
+        currently_covered = rng.random() < 0.66
+        cursor = today - timedelta(days=rng.randint(30, 340) if currently_covered
+                                   else rng.randint(500, 2200))
+        name = v["owner"]
+        name_kind = None
+        if rng.random() < 0.15:
+            name, name_kind = _name_variant(rng, v["owner"])
+        desc = _insurer_desc(rng, v["make"], v["model"], v["trim"])
+        desc_conflict = None
+        if rng.random() < 0.02:
+            other = _pick_model(rng, exclude_model=v["model"])
+            desc = _insurer_desc(rng, other[0], other[1], other[3][0])
+            desc_conflict = f"{other[0]} {other[1]}"
+        chassis = v["chassis"] if rng.random() < 0.85 else None
+        for _ in range(rng.randint(1, 3)):
             cover_from = cursor
-            cover_upto = cover_from + timedelta(days=random.choice([365, 365, 730]))
+            cover_upto = cover_from + timedelta(days=rng.choice([365, 365, 730]))
             expired = cover_upto < today
             policy_seq += 1
-            s["insurance"].add(MotorPolicy(
-                policy_ref=f"POL-{policy_seq:08d}",
-                # the insurers key on a spaced mark, and a fifth of their
-                # back-office entries were typed in lower case
-                insured_vehicle_no=(plate_util.as_spaced(mark).lower()
-                                    if random.random() < 0.2
-                                    else plate_util.as_spaced(mark)),
-                underwriter=random.choice(UNDERWRITERS),
-                cover_from=cover_from,
-                cover_upto=cover_upto,
-                # the recorded state is stale for some rows: it still reads
-                # Active even though cover_upto has passed. The mediator must
-                # trust the date over the label.
-                policy_state=("Active" if (not expired or random.random() < 0.3)
-                              else random.choice(["Lapsed", "Expired"])),
-                cover_kind=random.choice(COVER_KINDS),
-            ))
-            # gap of 0 to 200 days before the next policy, if any
-            cursor = cover_upto + timedelta(days=random.choice([0, 0, 0, 15, 60, 200]))
+            ref = f"POL-{policy_seq:08d}"
+            anomalies = []
+            plate_stored = plate_text.format_as(m, "spaced")
+            if rng.random() < 0.03:
+                typo, kind = _typo_plate(rng, m, all_plates)
+                if typo:
+                    plate_stored = " ".join(plate_text.parse(typo)) if plate_text.parse(typo) else typo
+                    anomalies.append({"anomaly": "typo", "kind": kind, "true_plate": m})
+                    stats_ins["typo"] += 1
+            if rng.random() < 0.20:
+                plate_stored = plate_stored.lower()
+                anomalies.append({"anomaly": "lowercase"})
+                stats_ins["lowercase"] += 1
+            c_from, c_upto = cover_from, cover_upto
+            if rng.random() < 0.015:
+                c_from, c_upto = cover_upto, cover_from
+                anomalies.append({"anomaly": "inverted_dates"})
+                stats_ins["inverted_dates"] += 1
+            if name_kind:
+                anomalies.append({"anomaly": "name_variant", "kind": name_kind, "true_name": v["owner"]})
+                stats_ins["name_variant"] += 1
+            if desc_conflict:
+                anomalies.append({"anomaly": "desc_conflict", "claimed": desc_conflict,
+                                  "true_model": f"{v['make']} {v['model']}"})
+                stats_ins["desc_conflict"] += 1
+            if chassis is None:
+                stats_ins["missing_chassis"] += 1
+            row = dict(policy_ref=ref, insured_vehicle_no=plate_stored,
+                       underwriter=rng.choice(UNDERWRITERS), cover_from=c_from, cover_upto=c_upto,
+                       policy_state=("Active" if (not expired or rng.random() < 0.3)
+                                     else rng.choice(["Lapsed", "Expired"])),
+                       cover_kind=rng.choice(COVER_KINDS), insured_name=name,
+                       vehicle_desc=desc, chassis_no=chassis)
+            s["insurance"].add(MotorPolicy(**row))
+            if anomalies:
+                gt["insurance"][ref] = anomalies
+            if rng.random() < 0.01:
+                policy_seq += 1
+                dup = dict(row, policy_ref=f"POL-{policy_seq:08d}")
+                s["insurance"].add(MotorPolicy(**dup))
+                gt["insurance"][dup["policy_ref"]] = [{"anomaly": "duplicate", "duplicate_of": ref}]
+                stats_ins["duplicate"] += 1
+            cursor = cover_upto + timedelta(days=rng.choice([0, 0, 0, 15, 60, 200]))
             if cursor > today:
                 break
-        if cover_upto < today:
-            lapsed_now += 1
-    stats["policies"] = policy_seq
-    stats["lapsed_at_today"] = lapsed_now
 
-    # ---- 3. Police register: only vehicles with something to report ----
-    stolen = set(random.sample(marks, int(num_vehicles * 0.045)))
-    scrapped = set(random.sample(marks, int(num_vehicles * 0.03)))
-    on_register = stolen | scrapped | set(random.sample(marks, int(num_vehicles * 0.12)))
-    for mark in sorted(on_register):
-        is_stolen = mark in stolen
-        is_scrapped = mark in scrapped
-        # a third of stolen vehicles have been recovered but the flag was
-        # never cleared — a stale-record conflict the mediator should notice
+    # ---- 3. Police register ----
+    stolen = set(rng.sample(marks, int(num_vehicles * 0.045)))
+    scrapped = set(rng.sample(marks, int(num_vehicles * 0.03)))
+    on_register = sorted(stolen | scrapped | set(rng.sample(marks, int(num_vehicles * 0.12))))
+    police_keys = set()
+    police_typos = 0
+    for m in on_register:
+        v = fleet[m]
+        is_stolen, is_scrapped = m in stolen, m in scrapped
         recovered = (fake.date_between(start_date="-1y", end_date="-10d")
-                     if is_stolen and random.random() < 0.33 else None)
+                     if is_stolen and rng.random() < 0.33 else None)
+        key = m
+        if rng.random() < 0.03:
+            typo, kind = _typo_plate(rng, m, all_plates | police_keys | set(on_register))
+            if typo:
+                key = typo
+                gt["police"][typo] = [{"anomaly": "typo", "kind": kind, "true_plate": m}]
+                police_typos += 1
+        police_keys.add(key)
         s["police"].add(TheftAndScrapRegister(
-            plate_marking=mark,
+            plate_marking=key,
             reported_stolen=is_stolen,
-            case_ref=f"FIR/{random.randint(2019, 2026)}/{random.randint(1000, 9999)}" if is_stolen else None,
+            case_ref=f"FIR/{rng.randint(2019, 2026)}/{rng.randint(1000, 9999)}" if is_stolen else None,
             recovered_on=recovered,
             shredded=is_scrapped,
-            shred_cert=f"CoD-{random.randint(100000, 999999)}" if is_scrapped else None,
+            shred_cert=f"CoD-{rng.randint(100000, 999999)}" if is_scrapped else None,
             last_amended=fake.date_time_between(start_date="-3y", end_date="now"),
+            vehicle_desc=f"{v['model']} ({v['make'].split()[0].lower()})" if rng.random() < 0.9 else None,
+            vehicle_colour=v["colour"].lower() if rng.random() < 0.9 else None,
         ))
-    stats["police_rows"] = len(on_register)
-    stats["stolen"] = len(stolen)
-    stats["scrapped"] = len(scrapped)
 
-    # ---- 4. ANPR reads ----
-    reads = 0
+    # ---- 4. Camera reads: plan every read first, then render + OCR in bulk ----
+    plans = []
+    for m in marks:
+        v = fleet[m]
+        for _ in range(rng.randint(1, 3)):
+            plans.append({"true_plate": m, "kind": "genuine", "vehicle": v,
+                          "when": fake.date_time_between(start_date="-400d", end_date="now"),
+                          "gantry": _gantry_for(rng, m)})
+    for m in cloned:
+        v = fleet[m]
+        cmake, cmodel, cbody, ctrims, _ = _pick_model(rng, exclude_make=v["make"], exclude_model=v["model"])
+        cfam, _ = _pick_colour(rng, cbody, exclude=v["colour"])
+        clone = {"make": cmake, "model": cmodel, "body_type": cbody, "colour": cfam}
+        genuine = [p for p in plans if p["true_plate"] == m]
+        anchor = genuine[0]
+        far = [g for g in GANTRIES if g not in NCR_GANTRIES]
+        for j in range(2):
+            when = anchor["when"] + timedelta(minutes=rng.randint(20, 110)) if j == 0 \
+                else fake.date_time_between(start_date="-200d", end_date="now")
+            plans.append({"true_plate": m, "kind": "clone", "vehicle": clone, "when": when,
+                          "gantry": rng.choice(far) if j == 0 else rng.choice(NCR_GANTRIES)})
+        gt["clones"].append({"plate": m, "clone": clone})
+    for _ in range(n_junk):
+        junk = rng.choice(["TAXI", "IND", "DL3C", "POLICE", "ON DUTY", "HSRP",
+                           "".join(rng.choices(string.ascii_uppercase + string.digits, k=rng.randint(4, 6)))])
+        plans.append({"true_plate": None, "kind": "junk", "text": junk, "vehicle": None,
+                      "when": fake.date_time_between(start_date="-400d", end_date="now"),
+                      "gantry": rng.choice(NCR_GANTRIES)})
+    plans.sort(key=lambda p: p["when"])
+
+    jobs = []
+    for i, p in enumerate(plans, start=1):
+        p["read_id"] = i
+        p["quality"] = _weighted(rng, QUALITY_MIX)
+        jobs.append({"id": i, "text": p["true_plate"] or p["text"], "quality": p["quality"],
+                     "seed": seed * 7 + i, "frame": f"R{i:06d}.jpg"})
+    ocr_results = _ocr_jobs(jobs, frames_dir, workers)
+
     corrupted = 0
-    for mark in marks:
-        for _ in range(random.randint(1, 5)):
-            score = round(random.uniform(0.55, 0.99), 2)
-            observed = mark
-            # low-confidence reads sometimes carry a corrupted glyph. Part A
-            # cannot resolve these and must abstain on them.
-            if score < 0.75 and random.random() < 0.20:
-                observed = _corrupt(mark)
-                corrupted += 1
-            # a few gantries emit padded strings
-            if random.random() < 0.08:
-                observed = f"  {observed} "
-            s["camera"].add(AnprRead(
-                observed_mark=observed,
-                gantry_location=random.choice(GANTRIES),
-                observed_on=fake.date_time_between(start_date="-400d", end_date="now"),
-                read_score=score,
-            ))
-            reads += 1
-    stats["anpr_reads"] = reads
-    stats["corrupted_reads"] = corrupted
+    for p in plans:
+        r = ocr_results[p["read_id"]]
+        observed = plate_text.normalise(r["text"]) or ""
+        if observed and rng.random() < 0.06:
+            observed = f"  {observed} "                  # a gantry firmware quirk
+        if p["vehicle"] is not None:
+            v = p["vehicle"]
+            colour, make, model, vtype = _camera_classifier(
+                rng, v["make"], v["model"], v["body_type"], v["colour"])
+        else:
+            colour, make, model, vtype = "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN"
+        corrupted += int(bool(p["true_plate"]) and plate_text.normalise(r["text"]) != p["true_plate"])
+        s["camera"].add(AnprRead(
+            read_id=p["read_id"], observed_mark=observed, gantry_location=p["gantry"],
+            observed_on=p["when"], read_score=round(r["confidence"], 3),
+            frame_ref=f"frames/{r['frame']}", ocr_text=r["text"],
+            ocr_passes=json.dumps(r["passes"]), seen_colour=colour, seen_make=make,
+            seen_model=model, seen_type=vtype, cleanse_status=None))
+        gt["reads"][str(p["read_id"])] = {"true_plate": p["true_plate"], "kind": p["kind"],
+                                          "quality": p["quality"]}
+        if p["kind"] == "junk":
+            gt["junk_reads"].append(p["read_id"])
 
     # ---- 5. MoT sink: a few historical findings ----
-    for i, mark in enumerate(random.sample(marks, 20), start=1):
+    for i, m in enumerate(rng.sample(registered, 20), start=1):
         s["mot"].add(ComplianceReport(
-            report_ref=f"MOT-2026-{i:05d}",
-            subject_mark=mark,
-            finding="UNINSURED",
-            severity="MEDIUM",
-            decision_confidence=1.0,
+            report_ref=f"MOT-2026-{i:05d}", subject_mark=m, finding="UNINSURED",
+            severity="MEDIUM", decision_confidence=1.0,
             evidence_json=json.dumps({"seeded": True, "note": "historical backlog entry"}),
             raised_on=fake.date_time_between(start_date="-180d", end_date="-30d"),
-            triggering_read=None,
-        ))
-    stats["seeded_reports"] = 20
+            triggering_read=None))
 
     for session in s.values():
         session.commit()
         session.close()
-    return stats
+
+    stats = {
+        "vehicles": len(marks), "registered": len(registered), "unregistered": len(unregistered),
+        "near_twin_pairs": len(twins), "policies": policy_seq, "police_rows": len(on_register),
+        "camera_reads": len(plans), "ocr_misreads": corrupted, "clones": len(cloned),
+        "repaints": len(repainted), "junk_reads": n_junk, "police_plate_typos": police_typos,
+        **{f"insurance_{k}": v for k, v in stats_ins.items()},
+    }
+    gt["stats"] = stats
+    with open(os.path.join(db_dir, "ground_truth.json"), "w") as fh:
+        json.dump(gt, fh, indent=1, default=str)
+    return stats, fleet
 
 
-if __name__ == "__main__":
-    stats = generate(1000)
-    print("Generated five isolated source databases\n")
-    width = max(len(k) for k in stats)
-    for key, value in stats.items():
-        print(f"  {key.replace('_', ' '):<{width + 2}} {value}")
-    print("\n  rto.db  insurance.db  police.db  camera.db  mot.db")
+# ======================================================================
+# Labelled captures for training and evaluating the matcher
+# ======================================================================
+
+def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=None,
+                           unregistered_share=0.08):
+    """
+    Captures that never enter an agency database. Each knows its true vehicle,
+    so the matcher can be trained on one set of vehicles and tested on another.
+    """
+    rng = random.Random(seed)
+    used = set(fleet)
+    plates = sorted(fleet)
+    quality_mix = {"good": 0.25, "fair": 0.25, "poor": 0.30, "bad": 0.20}
+    items, jobs = [], []
+    for i in range(1, n_reads + 1):
+        if rng.random() < unregistered_share:
+            m = _mint_plate(rng, used)
+            make, model, body, trims, _ = _pick_model(rng)
+            fam, _ = _pick_colour(rng, body)
+            v = {"make": make, "model": model, "body_type": body, "colour": fam}
+            registered = False
+        else:
+            m = rng.choice(plates)
+            v = fleet[m]
+            registered = True
+        q = _weighted(rng, quality_mix)
+        colour, make, model, vtype = _camera_classifier(rng, v["make"], v["model"], v["body_type"], v["colour"])
+        items.append({"id": i, "true_plate": m, "registered": registered, "quality": q,
+                      "seen_colour": colour, "seen_make": make, "seen_model": model, "seen_type": vtype})
+        jobs.append({"id": i, "text": m, "quality": q, "seed": seed * 13 + i,
+                     "frame": None if frames_dir is None else f"M{i:06d}.jpg"})
+    results = _ocr_jobs(jobs, frames_dir, workers)
+    for it in items:
+        r = results[it["id"]]
+        it["ocr_text"] = r["text"]
+        it["read_score"] = round(r["confidence"], 3)
+        it["ocr_passes"] = r["passes"]
+    return items
+
+
+def typed_queries(fleet, n=600, seed=7):
+    """A different noise process: plates typed by a person, with no image."""
+    rng = random.Random(seed)
+    plates = sorted(fleet)
+    out = []
+    for i in range(n):
+        m = rng.choice(plates)
+        typo, kind = _typo_plate(rng, m, set())
+        if rng.random() < 0.3 and typo:
+            typo, kind2 = _typo_plate(rng, typo, set())
+            kind = f"{kind}+{kind2}"
+        out.append({"id": i, "true_plate": m, "typed": typo or m, "kind": kind or "none"})
+    return out
