@@ -661,8 +661,23 @@ class GAVMediator:
                     "at": _value(s.get("sighting_time")),
                     "place": _value(s.get("sighting_place")),
                     "read_quality": _value(s.get("read_quality")),
+                    "image": _value(s.get("sighting_image")),
+                    "seen": " ".join(str(_value(s.get(k))) for k in ("colour", "make", "model")
+                                     if _value(s.get(k)) and _value(s.get(k)) != "UNKNOWN") or None,
+                    "status": _value(s.get("quality_status")),
                 }
                 for s in sightings
+            ],
+            # Part B: reads carrying this plate that cleansing showed are another vehicle
+            "excluded_sightings": [
+                {
+                    "sighting_id": _value(s.get("sighting_id")),
+                    "at": _value(s.get("sighting_time")),
+                    "place": _value(s.get("sighting_place")),
+                    "image": _value(s.get("sighting_image")),
+                    "because": s.get("excluded_because"),
+                }
+                for s in (camera.get("excluded_sightings") or [])
             ],
             "prior_findings": [
                 {

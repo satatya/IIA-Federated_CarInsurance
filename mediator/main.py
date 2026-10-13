@@ -18,6 +18,20 @@ Exposes the GAV mediator over HTTP.
     DELETE /api/v1/vehicle/{plate}          remove a vehicle from all sources
     GET    /health
 
+Part B (approximate matching and cleansing under noise):
+
+    GET    /api/v2/status                     matcher, versions, last change
+    POST   /api/v2/match/plate                noisy plate -> ranked vehicles
+    POST   /api/v2/match/image                image -> OCR passes -> ranked vehicles
+    GET    /api/v2/match/vehicle/{p}/reads    vehicle -> reads that may show it
+    GET    /api/v2/match/vehicle/{p}/records  vehicle -> agency records naming it
+    GET    /api/v2/quality/scan               every anomaly, with repair and evidence
+    POST   /api/v2/quality/apply              apply automatic fixes
+    POST   /api/v2/quality/review/{id}        a person's decision
+    GET    /api/v2/quality/log                audit log;  POST .../undo/{change}
+    GET|POST|PUT|DELETE /api/v2/camera/read*  live camera reads
+    GET    /api/v2/eval, /api/v2/vibe         evidence for the evaluation
+
 The write endpoints apply a compensating rollback: if any source rejects the
 write, rows already committed elsewhere are deleted again, and the response
 reports what happened per source. SQLite gives no cross-database transaction,
@@ -47,10 +61,12 @@ from schema_matcher import generate_mapping
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
+FRAMES_DIR = os.path.join(HERE, "frames")
 load_dotenv(os.path.join(HERE, ".env"))
 
 _mapping: dict = {}
 _mediator: Optional[GAVMediator] = None
+_partb = None                       # Part B: matcher + cleansing (partb.PartB)
 
 
 # ======================================================================
@@ -146,6 +162,23 @@ WRITE_SCOPE = {
 # Lifespan
 # ======================================================================
 
+def _start_partb():
+    """Load the trained matcher and the cleansing engine; warm them up in the background."""
+    global _partb
+    try:
+        from partb import PartB
+        _partb = PartB(_mapping, HERE, on_change=_on_source_change)
+        if _partb.ready:
+            print(f"\nPart B matcher loaded ({_partb.service.describe()['ocr_channel_trained_on']} OCR "
+                  f"readings learned); resolving every camera read in the background")
+            _partb.warm_up()
+        else:
+            print(f"\nPart B matcher not loaded: {_partb.error}")
+    except Exception as exc:                                       # noqa: BLE001
+        _partb = None
+        print(f"\nPart B unavailable: {type(exc).__name__}: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _mapping, _mediator
@@ -156,6 +189,7 @@ async def lifespan(app: FastAPI):
     totals = _mediator.link_index.stats.get("_totals", {})
     print(f"\nLinkage index built: {totals.get('canonical_marks')} canonical marks, "
           f"{totals.get('known_marks')} known, {totals.get('orphan_marks')} unattributable")
+    _start_partb()
     print("\nReady on http://127.0.0.1:8000  (docs at /docs)\n")
     yield
     if _mediator:
@@ -174,6 +208,8 @@ app = FastAPI(
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+os.makedirs(FRAMES_DIR, exist_ok=True)
+app.mount("/frames", StaticFiles(directory=FRAMES_DIR), name="frames")
 
 
 # Handlers are plain functions, so FastAPI runs each in a worker thread and a
@@ -195,7 +231,33 @@ def _serialised(fn):
 def _require_mediator():
     if _mediator is None:
         raise HTTPException(status_code=503, detail="Mediator not initialised")
+    _fresh()
     return _mediator
+
+
+def _on_source_change(sources):
+    """A source's data changed (an insert, delete or edit, here or on a node): re-link."""
+    if _mediator is None:
+        return
+    with _WORK:
+        _rebuild_index(_mediator)
+    print(f"  data changed in {', '.join(sources)}: linkage index rebuilt")
+
+
+def _fresh():
+    """Notice inserts, deletes and edits made anywhere, before answering (throttled)."""
+    if _partb is not None and _partb.ready:
+        try:
+            _partb.ensure_fresh()
+        except Exception as exc:                                   # noqa: BLE001
+            print(f"  freshness check failed: {exc}")
+
+
+def _require_partb():
+    if _partb is None or not _partb.ready:
+        raise HTTPException(status_code=503, detail=(_partb.error if _partb else None) or
+                            "Part B matcher not loaded: run  python -m matching.train  in the mediator folder")
+    return _partb
 
 
 # ======================================================================
@@ -220,6 +282,7 @@ def sync():
     node_client.reset_clients()
     _mapping = generate_mapping(db_dir=HERE, verbose=True)
     _mediator = GAVMediator(_mapping, db_dir=HERE)
+    _start_partb()
     totals = _mediator.link_index.stats.get("_totals", {})
     return {"status": "success", "linkage": totals,
             "federation": _mediator.federation_status()}
@@ -313,7 +376,15 @@ def vehicle(plate: str, as_of: Optional[str] = Query(
     a finding in its own right, returned as INSUFFICIENT_EVIDENCE with reasons.
     """
     mediator = _require_mediator()
-    return mediator.query_vehicle(plate, as_of=as_of)
+    view = mediator.query_vehicle(plate, as_of=as_of)
+    if _partb is not None and _partb.ready:
+        mark = view.get("canonical_mark")
+        # Part B: reads filed under a misread string that the matcher attributes here
+        view["probable_sightings"] = _partb.probable_sightings(mark) if mark else []
+        if not (view.get("identity") or {}).get("known"):
+            # a plate no register holds: which registered vehicles might it be?
+            view["did_you_mean"] = _partb.suggest(plate)
+    return view
 
 
 @app.get("/api/v1/vehicles")
@@ -360,6 +431,9 @@ def unresolved(limit: int = Query(100, ge=1, le=1000)):
     """
     mediator = _require_mediator()
     rows = mediator.unresolved_reads()
+    if _partb is not None and _partb.ready:
+        for row in rows[:limit]:
+            row["matcher"] = _partb.unresolved_guess(row["canonical_mark"])
     return {"total": len(rows), "returned": min(limit, len(rows)),
             "reads": rows[:limit]}
 
@@ -592,6 +666,185 @@ def execute_sql(body: SQLRequest):
             results[target] = {"error": str(e)}
             
     return results
+
+
+# ======================================================================
+# Part B: approximate matching, cleansing, live camera reads   (API v2)
+# ======================================================================
+
+class PlateQuery(BaseModel):
+    text: str
+    colour: Optional[str] = None
+    make: Optional[str] = None
+    model: Optional[str] = None
+    type: Optional[str] = None
+    top_n: int = 10
+
+
+class ImageQuery(BaseModel):
+    image_base64: str
+    colour: Optional[str] = None
+    make: Optional[str] = None
+    model: Optional[str] = None
+    type: Optional[str] = None
+    top_n: int = 10
+
+
+class ApplyRequest(BaseModel):
+    ids: Optional[list] = None          # None: every automatic fix
+
+
+class ReviewRequest(BaseModel):
+    option: str
+    note: Optional[str] = ""
+
+
+class CameraReadIn(BaseModel):
+    text: Optional[str] = None
+    image_base64: Optional[str] = None
+    place: Optional[str] = None
+    colour: Optional[str] = None
+    make: Optional[str] = None
+    model: Optional[str] = None
+    type: Optional[str] = None
+    when: Optional[str] = None
+
+
+class CameraReadEdit(BaseModel):
+    model_config = {"extra": "allow"}   # global attribute names: vehicle_mark, colour, make, ...
+
+
+@app.get("/api/v2/status")
+def v2_status():
+    """Is the matcher loaded, what does it know, and what changed last."""
+    if _partb is None:
+        return {"ready": False, "error": "Part B not started"}
+    _fresh()
+    return _partb.status()
+
+
+@app.post("/api/v2/match/plate")
+def v2_match_plate(q: PlateQuery):
+    """Every registered vehicle a noisy plate may be, with probabilities and the evidence."""
+    pb = _require_partb()
+    return pb.match_plate(q.text, q.colour, q.make, q.model, q.type, q.top_n)
+
+
+@app.post("/api/v2/match/image")
+def v2_match_image(q: ImageQuery):
+    """OCR an uploaded image (every pass), then match the readings."""
+    pb = _require_partb()
+    try:
+        return pb.match_image(q.image_base64, q.colour, q.make, q.model, q.type, q.top_n)
+    except Exception as exc:                                       # noqa: BLE001
+        from matching.ocr import OCRUnavailable
+        if isinstance(exc, OCRUnavailable):
+            raise HTTPException(status_code=503, detail=str(exc))
+        raise HTTPException(status_code=400, detail=f"could not read that image: {exc}")
+
+
+@app.get("/api/v2/match/vehicle/{plate}/reads")
+def v2_vehicle_reads(plate: str):
+    """The other direction: every camera read that may show this vehicle."""
+    return _require_partb().reads_for_vehicle(plate)
+
+
+@app.get("/api/v2/match/vehicle/{plate}/records")
+def v2_vehicle_records(plate: str):
+    """Agency records that name this vehicle, exactly or through a typo."""
+    return _require_partb().records_for_vehicle(plate)
+
+
+@app.get("/api/v2/quality/scan")
+def v2_quality_scan(full: bool = Query(False, description="include acknowledged issues")):
+    """Every anomaly in the recorded data, with the proposed repair and its evidence."""
+    pb = _require_partb()
+    pb.ensure_fresh(force=True)
+    report = pb.engine.scan()
+    out = {k: v for k, v in report.items() if k != "acknowledged"}
+    if full:
+        out["acknowledged"] = report["acknowledged"]
+    return out
+
+
+@app.post("/api/v2/quality/apply")
+def v2_quality_apply(body: ApplyRequest):
+    """Apply the automatic fixes (all, or the ones named), then re-scan."""
+    pb = _require_partb()
+    pb.ensure_fresh(force=True)
+    pb.engine.scan()
+    result = pb.engine.apply(body.ids)
+    pb.ensure_fresh(force=True)
+    return result
+
+
+@app.post("/api/v2/quality/review/{issue_id}")
+def v2_quality_review(issue_id: str, body: ReviewRequest):
+    """A person's choice on a review item; remembered while the evidence is unchanged."""
+    pb = _require_partb()
+    result = pb.engine.review(issue_id, body.option, body.note or "")
+    pb.ensure_fresh(force=True)
+    return result
+
+
+@app.get("/api/v2/quality/log")
+def v2_quality_log(limit: int = Query(200, ge=1, le=2000)):
+    pb = _require_partb()
+    return {"changes": pb.audit.changes(limit), "counts": pb.audit.counts()}
+
+
+@app.post("/api/v2/quality/undo/{change_id}")
+def v2_quality_undo(change_id: int):
+    pb = _require_partb()
+    result = pb.engine.undo(change_id)
+    pb.ensure_fresh(force=True)
+    return result
+
+
+@app.get("/api/v2/camera/reads")
+def v2_camera_reads(limit: int = Query(50, ge=1, le=500), q: str = ""):
+    return {"reads": _require_partb().camera_reads(limit, q)}
+
+
+@app.post("/api/v2/camera/read")
+def v2_camera_insert(body: CameraReadIn):
+    """Insert a roadside read, from an image (OCR runs) or from text."""
+    pb = _require_partb()
+    try:
+        return pb.insert_camera_read(body.text, body.image_base64, body.place, body.colour, body.make,
+                                     body.model, body.type, body.when)
+    except Exception as exc:                                       # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"{type(exc).__name__}: {exc}")
+
+
+@app.put("/api/v2/camera/read/{read_id}")
+def v2_camera_edit(read_id: str, body: CameraReadEdit):
+    return _require_partb().update_camera_read(read_id, body.model_dump())
+
+
+@app.delete("/api/v2/camera/read/{read_id}")
+def v2_camera_delete(read_id: str):
+    return _require_partb().delete_camera_read(read_id)
+
+
+@app.get("/api/v2/eval")
+def v2_eval():
+    """The training and cleansing evaluation reports, as written by the evaluation scripts."""
+    from partb import PartB
+    return PartB.evaluation()
+
+
+@app.get("/api/v2/vibe")
+def v2_vibe():
+    """The vibe-coding record: each prompt, the generated code, and the reviewed changes."""
+    from partb import PartB
+    return PartB.vibe()
+
+
+@app.get("/api/v2/catalog")
+def v2_catalog():
+    from partb import PartB
+    return PartB.catalog()
 
 
 def _rebuild_index(mediator):

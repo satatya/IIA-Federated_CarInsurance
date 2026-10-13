@@ -451,26 +451,46 @@ class PoliceWrapper(BaseWrapper):
 
 
 class CameraWrapper(BaseWrapper):
-    """Returns every sighting, most recent first."""
+    """Returns every sighting, most recent first.
+
+    Part B: a read the cleansing engine flagged as a cloned plate (another
+    vehicle carrying this one's plate) or as unreadable (not a plate at all) is not
+    a sighting of this vehicle. It is set aside with its reason, never deleted,
+    so the assessment is not made on another car's journey.
+    """
     source_name = "camera"
     cardinality = "many"
+    NOT_THIS_VEHICLE = {"clone_suspect": "suspected cloned plate", "unreadable": "not a readable plate"}
 
     def _shape(self, rows):
         time_col = self.column_for("sighting_time")
-        sightings = []
+        status_col = self.column_for("quality_status")
+        sightings, excluded = [], []
         for row in rows:
-            sightings.append({
+            entry = {
                 "sighting_id": self._fact("sighting_id", row),
                 "sighting_time": self._fact("sighting_time", row),
                 "sighting_place": self._fact("sighting_place", row),
                 "read_quality": self._fact("read_quality", row),
-            })
+            }
+            for extra in ("sighting_image", "colour", "make", "model", "quality_status"):
+                fact = self._fact(extra, row)
+                if fact:
+                    entry[extra] = fact
+            status = row.get(status_col) if status_col else None
+            if status in self.NOT_THIS_VEHICLE:
+                entry["excluded_because"] = self.NOT_THIS_VEHICLE[status]
+                excluded.append(entry)
+            else:
+                sightings.append(entry)
         if time_col:
-            sightings.sort(key=lambda s: (s["sighting_time"] or {}).get("value") or "",
-                           reverse=True)
-        return {"status": "present", "record_count": len(rows),
+            for lst in (sightings, excluded):
+                lst.sort(key=lambda s: (s["sighting_time"] or {}).get("value") or "", reverse=True)
+        if not sightings and not excluded:
+            return {"status": "absent", "record_count": 0, "facts": {}, "source": self.source_name}
+        return {"status": "present", "record_count": len(sightings),
                 "source": self.source_name, "facts": {},
-                "sightings": sightings}
+                "sightings": sightings, "excluded_sightings": excluded}
 
 
 class MoTWrapper(BaseWrapper):
