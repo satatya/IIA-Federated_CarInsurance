@@ -197,12 +197,19 @@ def logit_rows(model: ConditionalLogit, examples, tau=None) -> List[Dict]:
     ta, tn = tau or (model.tau_auto, model.tau_none)
     rows = []
     for e in examples:
-        i, p_top, p_none, _ = model.decide_probs(model.probabilities(e["F"], e["g"]))
+        p = model.probabilities(e["F"], e["g"])
+        i, p_top, p_none, _ = model.decide_probs(p)
         top = e["plates"][i] if i >= 0 else None
         rows.append({"p_top": p_top, "p_none": p_none, "band": decide(p_top, p_none, ta, tn),
-                     "correct": top is not None and top == e["truth"], "none": e["truth"] is None,
-                     "top": top, "item": e["item"]})
+                     "correct": top is not None and top == e["truth"] and _unique_max(p[:-1]),
+                     "none": e["truth"] is None, "top": top, "item": e["item"]})
     return rows
+
+
+def _unique_max(values) -> bool:
+    """A tie for first place is not a correct answer: candidate order is arbitrary."""
+    v = np.asarray(values, float)
+    return len(v) > 0 and int(np.sum(v >= v.max() - 1e-9)) == 1
 
 
 # ---- single-score baselines (one number per candidate) -------------------
@@ -221,7 +228,8 @@ def score_rows(examples, score: Callable[[Dict, int], float]) -> List[Dict]:
             continue
         s = [score(e, j) for j in range(len(e["plates"]))]
         j = int(np.argmax(s))
-        rows.append({"s": float(s[j]), "top": e["plates"][j], "correct": e["plates"][j] == e["truth"],
+        rows.append({"s": float(s[j]), "top": e["plates"][j],
+                     "correct": e["plates"][j] == e["truth"] and _unique_max(s),
                      "none": e["truth"] is None, "item": e["item"]})
     return rows
 
@@ -343,6 +351,19 @@ def main(argv=None):
     policy_report = {k: dict(metrics(logit_rows(final, ex["test"], tau=v)), tau_auto=round(v[0], 4),
                              tau_none=round(v[1], 4)) for k, v in policies.items()}
 
+    # ---- stress tests: where string evidence runs out ---------------------
+    stress = {
+        "occluded_twin": occlusion_stress(resolver, {"d": (m_d, string_cols), "f": (final, None)},
+                                          by_split["test"], gt, registry),
+        "heavy_noise": heavy_noise_stress(resolver, {"b": (m_b, [col["plate_ll"]], [0]),
+                                                     "d": (m_d, string_cols, None),
+                                                     "f": (final, None, None)},
+                                          by_split["test"], registry, rng),
+    }
+    for k, v in stress.items():
+        print(f"  stress {k}: " + "; ".join(f"{m}: top-1 {r['top1']:.1%}, wrong autos {r['wrong_auto']}"
+                                              for m, r in v["models"].items()))
+
     # ---- candidate generation ---------------------------------------------
     cand = {"multi_pass": candidate_report(ex["test"], len(registry)),
             "single_pass": candidate_report(ex1["test"], len(registry))}
@@ -351,6 +372,8 @@ def main(argv=None):
 
     # ---- measure bake-off over the whole registry -------------------------
     bake = {} if args.skip_bakeoff else measure_bakeoff(registry, channel, resolver.index, by_split["test"])
+    typed_eval = typed_channel_eval(registry, channel, typing,
+                                    [q for q in typed if split_of(q["true_plate"]) == "test"])
 
     # ---- agency-record scorer ---------------------------------------------
     record_model, record_report = train_record_scorer(registry, typing, gt, rng)
@@ -383,6 +406,8 @@ def main(argv=None):
                           "typing_trained_on": typing.trained_on, "typing_top": typing.top_confusions(8)},
         "measure_bakeoff": bake,
         "candidate_generation": cand,
+        "stress": stress,
+        "typed_queries": typed_eval,
         "combinations": {k: {"name": n, **m} for k, (n, m) in sorted(combos.items())},
         "final_model": {"weights": final.weights_table(), "temperature": final.temperature,
                         "bands": final.report.get("bands"), "policies": policy_report},
@@ -460,6 +485,113 @@ def measure_bakeoff(registry, channel, index, items):
         out[name]["seconds"] = round(time.time() - t0, 1)
         print(f"    bake-off {name:<26} top-1 all {out[name]['all']['top1']:.1%}  misread "
               f"{out[name].get('misread', {}).get('top1', 0):.1%}  twins {out[name].get('twin', {}).get('top1', 0):.1%}")
+    return out
+
+
+def _evaluate_reads(resolver, reads_truths, models):
+    """Resolve hand-made reads with several fitted models; strict top-1 and decisions."""
+    out = {}
+    feats = []
+    for read, truth in reads_truths:
+        hyps, plates, F, g, ev, _ = resolver.featurise(read)
+        feats.append((plates, F, g, truth))
+    for name, spec in models.items():
+        model, cols = spec[0], spec[1]
+        gcols = spec[2] if len(spec) > 2 else None
+        ok = wrong_auto = review = n = 0
+        for plates, F, g, truth in feats:
+            Fm = F[:, cols] if (cols is not None and len(F)) else (np.zeros((0, len(cols))) if cols is not None else F)
+            gm = g[gcols] if gcols is not None else g
+            p = model.probabilities(Fm, gm)
+            i, p_top, p_none, band = model.decide_probs(p)
+            top = plates[i] if i >= 0 else None
+            good = top == truth and _unique_max(p[:-1])
+            ok += good
+            wrong_auto += band == BAND_AUTO and not good
+            review += band == BAND_REVIEW
+            n += 1
+        out[name] = {"n": n, "top1": round(ok / max(n, 1), 4), "wrong_auto": wrong_auto,
+                     "review_share": round(review / max(n, 1), 4)}
+    return out
+
+
+def occlusion_stress(resolver, models, items, gt, registry):
+    """
+    Near-twin plates differ in one character. Hide exactly that character and
+    the read is equally close to both plates, so only the camera's colour, make
+    and model can say which vehicle passed. Each case uses a real test capture
+    of the true vehicle for its context.
+    """
+    partner = {}
+    for a, b in gt["twins"]:
+        if a in registry and b in registry:
+            partner[a], partner[b] = b, a
+    cases = []
+    for it in items:
+        truth = it["true_plate"]
+        other = partner.get(truth)
+        if not other or len(other) != len(truth):
+            continue
+        diff = [i for i in range(len(truth)) if truth[i] != other[i]]
+        if len(diff) != 1:
+            continue
+        hidden = truth[:diff[0]] + truth[diff[0] + 1:]
+        read = Read(texts=[(hidden, 0.8, "occluded")], seen_colour=it.get("seen_colour"),
+                    seen_make=it.get("seen_make"), seen_model=it.get("seen_model"),
+                    seen_type=it.get("seen_type"), read_score=0.8)
+        cases.append((read, truth))
+    same_colour = sum(1 for it in items if partner.get(it["true_plate"]) and
+                      context.colour_family(registry[it["true_plate"]]["colour"]) ==
+                      context.colour_family(registry[partner[it["true_plate"]]]["colour"]))
+    return {"cases": len(cases), "same_colour_pairs_cases": same_colour,
+            "what": "the character that separates two registered near-twin plates is unreadable",
+            "models": _evaluate_reads(resolver, cases, models)}
+
+
+def heavy_noise_stress(resolver, models, items, registry, rng):
+    """Two extra OCR-style errors (lookalike swap or dropped character) on each read."""
+    import plate as plate_util
+    look = {"0": "OD", "O": "0D", "D": "0O", "1": "IL", "I": "1L", "L": "1I", "8": "B", "B": "8",
+            "5": "S", "S": "5", "2": "Z", "Z": "2", "6": "G", "G": "6", "4": "A", "A": "4", "7": "T",
+            "T": "7"}
+    cases = []
+    for it in items:
+        if not it["registered"]:
+            continue
+        text = recorded(it) or it["true_plate"]
+        for _ in range(2):
+            i = rng.randrange(len(text))
+            if text[i] in look and rng.random() < 0.7:
+                text = text[:i] + rng.choice(look[text[i]]) + text[i + 1:]
+            else:
+                text = text[:i] + text[i + 1:]
+        read = Read(texts=[(text, 0.5, "noisy")], seen_colour=it.get("seen_colour"),
+                    seen_make=it.get("seen_make"), seen_model=it.get("seen_model"),
+                    seen_type=it.get("seen_type"), read_score=0.5)
+        cases.append((read, it["true_plate"]))
+    return {"cases": len(cases), "what": "two extra OCR-style errors added to every registered test read",
+            "models": _evaluate_reads(resolver, cases, models)}
+
+
+def typed_channel_eval(registry, ocr, typing, queries):
+    """Typed plates (keyboard noise): which channel ranks the whole registry best."""
+    from matching.noisy_channel import MixtureChannel
+    plates = sorted(registry)
+    channels = {"OCR channel": ocr, "Typing channel": typing, "Mixture (used for typed search)":
+                MixtureChannel([ocr, typing])}
+    out = {}
+    qs = [q for q in queries if q["true_plate"] in registry][:150]
+    for name, ch in channels.items():
+        top1 = top5 = 0
+        for q in qs:
+            scores = {p: -ch.cost(q["typed"], p) for p in plates}
+            ts = scores[q["true_plate"]]
+            rank = 1 + sum(1 for p, v in scores.items() if p != q["true_plate"] and v >= ts)
+            top1 += rank == 1
+            top5 += rank <= 5
+        out[name] = {"n": len(qs), "top1": round(top1 / max(len(qs), 1), 4),
+                     "top5": round(top5 / max(len(qs), 1), 4)}
+    print("  typed queries: " + "; ".join(f"{k} top-1 {v['top1']:.1%}" for k, v in out.items()))
     return out
 
 
@@ -543,14 +675,26 @@ def gbdt(ex):
 # Agency-record scorer (cleansing: records whose plate matches nothing)
 # ---------------------------------------------------------------------
 
-def _synth_records(registry, rng, n, none_share=0.2):
-    """Agency records with the generator's own error processes, plus orphans."""
+def _synth_records(registry, rng, n, none_share=0.2, police_share=0.3):
+    """
+    Agency records with the generator's own error processes, plus orphans.
+    About a third look like police records: no owner and no chassis, only a
+    description such as "Swift (maruti)" and a colour, so the scorer learns
+    how far a plate, a model and a colour alone can be trusted.
+    """
     import data_generator as dg
     plates = sorted(registry)
     used = set(plates)
     out = []
     for _ in range(n):
+        police = rng.random() < police_share
         if rng.random() < none_share:
+            mark = dg._mint_plate(rng, used)
+            make, model = rng.choice(catalog.MODELS)[:2]
+            if police:
+                out.append((AgencyRecord(plate=mark, description=f"{model} ({make.split()[0].lower()})",
+                                         colour=rng.choice(list(catalog.COLOURS)).lower()), None))
+                continue
             mark = dg._mint_plate(rng, used)
             make, model = rng.choice(catalog.MODELS)[:2]
             chassis = ("MA" + "".join(rng.choices("ABCDEFGHJKLMNPRSTUVWXYZ0123456789", k=15))
@@ -563,6 +707,13 @@ def _synth_records(registry, rng, n, none_share=0.2):
         truth = rng.choice(plates)
         v = registry[truth]
         typo, _ = dg._typo_plate(rng, truth, used)
+        if police:
+            make, model = context.parse_vehicle(v["model"], v["make"])
+            out.append((AgencyRecord(plate=typo or truth,
+                                     description=f"{model} ({(make or '').split()[0].lower()})" if model and make
+                                     and rng.random() < 0.9 else None,
+                                     colour=(v.get("colour") or "").lower() if rng.random() < 0.9 else None), truth))
+            continue
         name = v["owner"]
         if rng.random() < 0.15:
             name, _ = dg._name_variant(rng, name)
@@ -622,23 +773,31 @@ def train_record_scorer(registry, typing, gt, rng):
         else:
             real[kind]["left_alone" if truth is None else "abstained"] += 1
 
+    typo_refs = set()
     for ref, anomalies in gt["insurance"].items():
         for a in anomalies:
             if a["anomaly"] == "typo" and ref in pol:
+                typo_refs.add(ref)
                 r = pol[ref]
-                tally("insurance plate typos", rr.resolve(AgencyRecord(plate=r[1], owner=r[2], chassis=r[3],
-                                                                         description=r[4])), a["true_plate"])
+                res = rr.resolve(AgencyRecord(plate=r[1], owner=r[2], chassis=r[3], description=r[4]))
+                if a["true_plate"] in registry:
+                    tally("insurance plate typos", res, a["true_plate"])
+                else:
+                    # a mistyped policy of an unregistered vehicle: there is nothing to fix it to
+                    tally("policies of unregistered vehicles (must be left alone)", res, None)
     for ref, r in pol.items():
         p = plate_text.normalise(r[1])
-        if p not in registry and gt["vehicles"].get(p, {}).get("registered") is False:
+        if ref not in typo_refs and p not in registry and gt["vehicles"].get(p, {}).get("registered") is False:
             tally("policies of unregistered vehicles (must be left alone)",
                   rr.resolve(AgencyRecord(plate=r[1], owner=r[2], chassis=r[3], description=r[4])), None)
     for key, anomalies in gt["police"].items():
         for a in anomalies:
             if a["anomaly"] == "typo" and key in police:
                 r = police[key]
-                tally("police plate typos", rr.resolve(AgencyRecord(plate=r[0], description=r[1], colour=r[2])),
-                      a["true_plate"])
+                res = rr.resolve(AgencyRecord(plate=r[0], description=r[1], colour=r[2]))
+                tally("police plate typos" if a["true_plate"] in registry
+                      else "police records of unregistered vehicles (must be left alone)", res,
+                      a["true_plate"] if a["true_plate"] in registry else None)
     report = {"synthetic_test": dict(synth), "bands": model.report["bands"],
               "temperature": model.temperature,
               "real_injected_errors": {k: dict(v) for k, v in real.items()},
@@ -694,6 +853,27 @@ def write_markdown(r):
             mis, tw = s.get("misread", {}), s.get("twin", {})
             add(f"| {name} | {_pct(s['all']['top1'])} | {_pct(mis.get('top1'))} | {_pct(mis.get('top5'))} | "
                 f"{mis.get('mrr', 0):.3f} | {_pct(tw.get('top1'))} |")
+    st = r.get("stress") or {}
+    if st:
+        add("\n## Stress tests: where the plate alone cannot decide\n")
+        names = {"b": "noisy channel alone", "d": "logit, string features only", "f": "final (context + multi-pass)"}
+        for key, title in (("occluded_twin", "The one character separating two registered near-twins is unreadable"),
+                           ("heavy_noise", "Two extra OCR-style errors on every registered read")):
+            if key not in st:
+                continue
+            add(f"**{title}** ({st[key]['cases']} reads)\n")
+            add("| Model | Top-1 (ties count as wrong) | Wrong automatic attributions | Sent to review |")
+            add("|---|---|---|---|")
+            for m, v in st[key]["models"].items():
+                add(f"| {names.get(m, m)} | {_pct(v['top1'])} | {v['wrong_auto']} | {_pct(v['review_share'])} |")
+            add("")
+    tq = r.get("typed_queries") or {}
+    if tq:
+        add("**Typed plates with keyboard errors** (ranking the whole registry)\n")
+        add("| Channel | Top-1 | Top-5 |\n|---|---|---|")
+        for k, v in tq.items():
+            add(f"| {k} | {_pct(v['top1'])} | {_pct(v['top5'])} |")
+        add("")
     c = r["candidate_generation"]["multi_pass"]
     add("\n## 2. Candidate generation (filter, then verify)\n")
     add(f"Pair completeness **{c['pair_completeness']:.2%}** ({c['missed']} of {c['reads']} true vehicles lost) with "
