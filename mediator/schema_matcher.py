@@ -161,6 +161,31 @@ GLOBAL_SCHEMA = {
         "kind": "int",
         "description": "observation that triggered the finding",
     },
+    # ---- Part B: context the plate matcher and cleansing need ----
+    "make": {
+        "kind": "text",
+        "description": "maker or manufacturer make brand of the vehicle",
+    },
+    "model": {
+        "kind": "text",
+        "description": "model name and trim variant of the vehicle",
+    },
+    "colour": {
+        "kind": "text",
+        "description": "body paint colour color of the vehicle",
+    },
+    "vehicle_description": {
+        "kind": "text",
+        "description": "free text vehicle desc description naming make and model",
+    },
+    "sighting_image": {
+        "kind": "text",
+        "description": "frame ref file of the captured plate image photo",
+    },
+    "raw_ocr_text": {
+        "kind": "text",
+        "description": "raw ocr text read by the optical character recognition engine",
+    },
 }
 
 # Which sources are expected to be able to supply which attributes. This is the
@@ -168,13 +193,16 @@ GLOBAL_SCHEMA = {
 # about cover dates", never "cover dates live in cover_upto".
 SOURCE_SCOPE = {
     "rto": ["vehicle_mark", "owner", "vehicle_category", "registered_on",
-            "chassis", "propulsion"],
+            "chassis", "propulsion", "make", "model", "colour"],
     "insurance": ["vehicle_mark", "policy_id", "insurer", "cover_begins",
-                  "cover_ends", "declared_policy_state", "cover_type"],
+                  "cover_ends", "declared_policy_state", "cover_type",
+                  "owner", "chassis", "vehicle_description"],
     "police": ["vehicle_mark", "theft_flag", "theft_case", "recovered_on",
-               "scrap_flag", "scrap_certificate", "record_amended_on"],
+               "scrap_flag", "scrap_certificate", "record_amended_on",
+               "vehicle_description", "colour"],
     "camera": ["vehicle_mark", "sighting_id", "sighting_time",
-               "sighting_place", "read_quality"],
+               "sighting_place", "read_quality", "make", "model", "colour",
+               "vehicle_category", "sighting_image", "raw_ocr_text"],
     "mot": ["vehicle_mark", "finding", "severity", "finding_confidence",
             "evidence", "raised_on", "source_sighting"],
 }
@@ -396,7 +424,8 @@ def reflect(db_sources=None, db_dir="."):
 # Part B work. Here it is applied only where a mistake is unrecoverable.
 
 INSTANCE_SAMPLE = 60
-INSTANCE_WEIGHT = 0.60
+INSTANCE_WEIGHT = 0.60          # the plate key: a wrong join key links nothing
+ATTR_INSTANCE_WEIGHT = 0.35     # other attributes: names still lead when they mean something
 
 
 def sample_column(db_path, table, column, limit=INSTANCE_SAMPLE, node_url=None):
@@ -429,6 +458,77 @@ def sample_column(db_path, table, column, limit=INSTANCE_SAMPLE, node_url=None):
         return [r[0] for r in rows]
     except Exception:                                  # noqa: BLE001
         return []
+
+
+def sample_table(db_path, table, limit=INSTANCE_SAMPLE, node_url=None):
+    """
+    One sample of a whole table: {column: [non-null values]}.
+
+    One query per source, local or through the node, so a remote agency costs
+    a single round trip however many columns it has.
+    """
+    rows = []
+    if node_url:
+        import node_client
+        client = next((c for c in node_client.all_clients().values()
+                       if c.base_url == node_url.rstrip("/")), None)
+        if client is None:
+            client = node_client.NodeClient("sample", node_url)
+        try:
+            rows = client.sql(f'SELECT * FROM "{table}" LIMIT {int(limit)}').get("rows", [])
+        except Exception:                                      # noqa: BLE001
+            rows = []
+    else:
+        try:
+            engine = create_engine(f"sqlite:///{db_path}")
+            with engine.connect() as conn:
+                rows = [dict(r._mapping) for r in conn.execute(
+                    text(f'SELECT * FROM "{table}" LIMIT {int(limit)}'))]
+            engine.dispose()
+        except Exception:                                      # noqa: BLE001
+            rows = []
+    out = {}
+    for row in rows:
+        for col, value in row.items():
+            if value is not None and str(value).strip() != "":
+                out.setdefault(col, []).append(value)
+    return out
+
+
+def _share(values, test):
+    if not values:
+        return 0.0
+    return sum(1 for v in values if test(v)) / len(values)
+
+
+def _recognisers():
+    """Value-level recognisers, one per attribute that has a telltale shape."""
+    import catalog
+    models = sorted((m[1].upper() for m in catalog.MODELS), key=len, reverse=True)
+
+    def has_model(v):
+        t = str(v).upper()
+        return any(m in t for m in models)
+
+    def bare_make(v):
+        return catalog.canonical_make(v) is not None and len(str(v).split()) <= 4 \
+            and not has_model(v)
+
+    def date_like(v):
+        return bool(re.match(r"^\d{4}-\d{2}-\d{2}", str(v)))
+
+    return {
+        "colour": lambda vals: _share(vals, lambda v: catalog.colour_family(v) is not None),
+        "make": lambda vals: _share(vals, bare_make),
+        "model": lambda vals: _share(vals, lambda v: has_model(v) and catalog.canonical_make(v) is None),
+        "vehicle_description": lambda vals: _share(
+            vals, lambda v: has_model(v) and (catalog.canonical_make(v) is not None or "(" in str(v))),
+        "sighting_image": lambda vals: _share(
+            vals, lambda v: str(v).lower().endswith((".jpg", ".jpeg", ".png"))),
+        "registered_on": lambda vals: _share(vals, date_like),
+        "cover_begins": lambda vals: _share(vals, date_like),
+        "cover_ends": lambda vals: _share(vals, date_like),
+    }
 
 
 def plate_likeness(values):
@@ -495,15 +595,25 @@ def match_source(source, tables, scorer, verbose=False, db_path=None, node_url=N
                             "lexical": lex, "type_ok": ok})
             grid.append(row)
 
-        # Instance evidence for the identifier column only.
-        if "vehicle_mark" in wanted and (db_path or node_url):
-            j = wanted.index("vehicle_mark")
-            for i, name in enumerate(col_names):
-                if col_kinds[i] != "text":
+        # Instance evidence: what the values look like, not what the column
+        # is called. Strongest for the join key, lighter for the rest.
+        if db_path or node_url:
+            samples = sample_table(db_path, table, node_url=node_url)
+            recognisers = _recognisers()
+            for j, attr in enumerate(wanted):
+                if attr == "vehicle_mark":
+                    test, weight = plate_likeness, INSTANCE_WEIGHT
+                elif attr in recognisers:
+                    test, weight = recognisers[attr], ATTR_INSTANCE_WEIGHT
+                else:
                     continue
-                likeness = plate_likeness(sample_column(db_path, table, name, node_url=node_url))
-                grid[i][j]["instance"] = round(likeness, 4)
-                grid[i][j]["score"] += INSTANCE_WEIGHT * likeness
+                for i, name in enumerate(col_names):
+                    if col_kinds[i] != "text" and attr == "vehicle_mark":
+                        continue
+                    signal = test(samples.get(name, []))
+                    if signal:
+                        grid[i][j]["instance"] = round(signal, 4)
+                        grid[i][j]["score"] += weight * signal
 
         total = sum(max(row[j]["score"] for row in grid) for j in range(len(wanted)))
         if total > best_total:

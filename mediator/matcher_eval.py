@@ -66,6 +66,11 @@ REGIMES = {
         "subject_mark": "subj_mk", "finding": "fndng", "severity": "svrty",
         "decision_confidence": "dcsn_conf", "evidence_json": "evdnc",
         "raised_on": "rsd_dt", "triggering_read": "trg_rd",
+        "maker": "mkr", "model_name": "mdl_nm", "body_colour": "bdy_clr",
+        "insured_name": "insd_nm", "vehicle_desc": "veh_dsc", "chassis_no": "chs_no",
+        "vehicle_colour": "veh_clr", "frame_ref": "frm_rf", "ocr_text": "ocr_txt",
+        "seen_colour": "sn_clr", "seen_make": "sn_mk", "seen_model": "sn_mdl",
+        "seen_type": "sn_typ",
     },
     "synonymous": {
         "registration_mark": "licence_tag", "holder_name": "keeper",
@@ -86,6 +91,12 @@ REGIMES = {
         "severity": "gravity", "decision_confidence": "assurance",
         "evidence_json": "substantiation", "raised_on": "lodged_ts",
         "triggering_read": "origin_capture",
+        "maker": "oem", "model_name": "variant_label", "body_colour": "livery",
+        "insured_name": "policyholder", "vehicle_desc": "asset_details",
+        "chassis_no": "vin_number", "vehicle_colour": "livery_seen",
+        "frame_ref": "snapshot_uri", "ocr_text": "recognised_string",
+        "seen_colour": "detected_livery", "seen_make": "detected_oem",
+        "seen_model": "detected_variant", "seen_type": "detected_segment",
     },
     "opaque": {},   # filled in programmatically: c1, c2, c3, ...
 }
