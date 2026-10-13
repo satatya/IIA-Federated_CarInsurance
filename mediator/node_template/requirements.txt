@@ -1,0 +1,5 @@
+# Agency node only. The mediator keeps its own, larger requirements file.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+SQLAlchemy>=2.0

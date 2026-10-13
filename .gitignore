@@ -1,0 +1,12 @@
+__pycache__/
+venv/
+*.pyc
+.env
+mediator/*.db
+mediator/*.db-journal
+mediator/frames/
+mediator/dist/
+mediator/ground_truth.json
+mediator/node_template/*.db
+node/*.db
+*.zip

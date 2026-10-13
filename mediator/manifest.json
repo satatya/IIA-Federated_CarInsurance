@@ -1,0 +1,32 @@
+{
+  "build_id": "7beeee94c6c4",
+  "built_at": "2026-10-08T11:43:34+00:00",
+  "vehicles": 1000,
+  "sources": {
+    "rto": {
+      "table": "vehicle_register",
+      "rows": 960,
+      "fingerprint": "ec557864ca76b467"
+    },
+    "insurance": {
+      "table": "motor_policy",
+      "rows": 1046,
+      "fingerprint": "19a608d848d330d8"
+    },
+    "police": {
+      "table": "theft_and_scrap_register",
+      "rows": 188,
+      "fingerprint": "6dbce66f2853e779"
+    },
+    "camera": {
+      "table": "anpr_read",
+      "rows": 3064,
+      "fingerprint": "06cd1c5a90610ca7"
+    },
+    "mot": {
+      "table": "compliance_report",
+      "rows": 20,
+      "fingerprint": "646f309f0d6aed9d"
+    }
+  }
+}

@@ -1,0 +1,209 @@
+"""
+Build the whole cluster from one generation run, then split it per machine.
+
+Why this exists
+---------------
+The five agency databases are only useful together. A vehicle's registration
+lives in one, its policy history in another, its sightings in a third, and the
+whole point of the system is joining across them. That only works if every
+machine holds data from the *same* run.
+
+Generating locally on each laptop does not achieve that, even with a fixed
+seed: Faker's output changes between library versions, so two laptops running
+the same script produce different owners and dates, and -- depending on the
+version -- different plates. The joins then quietly collapse toward zero and
+the system reports vehicles as unregistered because the register on the other
+laptop never heard of them.
+
+So: generate once, here, and ship whole database files. Each bundle carries a
+manifest with a build id derived from the data itself, and every node reports
+that id on /health. The mediator's federation panel flags a mismatch.
+
+Usage
+-----
+    python cluster_build.py                 # 1000 vehicles, bundles in dist/
+    python cluster_build.py --vehicles 500
+    python cluster_build.py --local rto camera mot     # keep these here
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import zipfile
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Which database belongs to which agency node, and what the node is called.
+NODES = {
+    "rto":       {"db": "rto.db",       "table": "vehicle_register",
+                  "title": "Regional Transport Office"},
+    "insurance": {"db": "insurance.db", "table": "motor_policy",
+                  "title": "Insurer consortium"},
+    "police":    {"db": "police.db",    "table": "theft_and_scrap_register",
+                  "title": "Police theft and scrap register"},
+    "camera":    {"db": "camera.db",    "table": "anpr_read",
+                  "title": "Roadside ANPR network"},
+    "mot":       {"db": "mot.db",       "table": "compliance_report",
+                  "title": "Ministry of Transport reporting sink"},
+}
+
+# Sources the mediator keeps on its own machine unless told otherwise.
+DEFAULT_LOCAL = ("camera", "mot")
+
+
+def _table_fingerprint(db_path: str, table: str) -> str:
+    """A hash of the identifiers a table holds, so two builds can be compared."""
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        cols = [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+        key = cols[0]
+        values = [str(r[0]) for r in con.execute(
+            f'SELECT "{key}" FROM "{table}" ORDER BY "{key}"')]
+    finally:
+        con.close()
+    digest = hashlib.sha256("\n".join(values).encode()).hexdigest()
+    return digest[:16]
+
+
+def _row_count(db_path: str, table: str) -> int:
+    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        return con.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+    finally:
+        con.close()
+
+
+def build(num_vehicles: int = 1000, local=DEFAULT_LOCAL, dist_dir: str = "dist"):
+    sys.path.insert(0, HERE)
+    import data_generator
+
+    print(f"Generating {num_vehicles} vehicles across five sources\n")
+    stats = data_generator.generate(num_vehicles, db_dir=HERE)
+    width = max(len(k) for k in stats)
+    for key, value in stats.items():
+        print(f"  {key.replace('_', ' '):<{width + 2}} {value}")
+
+    # ---- one build id over every source, so a mismatch anywhere shows up ----
+    per_source = {}
+    for name, spec in NODES.items():
+        path = os.path.join(HERE, spec["db"])
+        per_source[name] = {
+            "table": spec["table"],
+            "rows": _row_count(path, spec["table"]),
+            "fingerprint": _table_fingerprint(path, spec["table"]),
+        }
+    build_id = hashlib.sha256(
+        json.dumps({k: v["fingerprint"] for k, v in per_source.items()},
+                   sort_keys=True).encode()).hexdigest()[:12]
+
+    manifest = {
+        "build_id": build_id,
+        "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "vehicles": num_vehicles,
+        "sources": per_source,
+    }
+    with open(os.path.join(HERE, "manifest.json"), "w") as fh:
+        json.dump(manifest, fh, indent=2)
+    print(f"\n  build id  {build_id}")
+
+    # ---- per-node bundles ----
+    dist = os.path.join(HERE, dist_dir)
+    shutil.rmtree(dist, ignore_errors=True)
+    os.makedirs(dist, exist_ok=True)
+
+    node_src = os.path.join(HERE, "node_template")
+    if not os.path.isdir(node_src):
+        print(f"\n  ! node_template/ not found next to cluster_build.py; "
+              f"bundles will contain the database only.")
+
+    remote = [n for n in NODES if n not in local]
+    print(f"\n  local on this machine : {', '.join(local) or 'none'}")
+    print(f"  shipped to teammates  : {', '.join(remote) or 'none'}\n")
+
+    for name in remote:
+        spec = NODES[name]
+        out = os.path.join(dist, f"node-{name}")
+        if os.path.isdir(node_src):
+            shutil.copytree(node_src, out)
+        else:
+            os.makedirs(out, exist_ok=True)
+        shutil.copy2(os.path.join(HERE, spec["db"]), os.path.join(out, spec["db"]))
+
+        node_manifest = dict(manifest)
+        node_manifest["node"] = name
+        node_manifest["my_source"] = per_source[name]
+        with open(os.path.join(out, "manifest.json"), "w") as fh:
+            json.dump(node_manifest, fh, indent=2)
+
+        # A one-line start script with this node's name already filled in,
+        # so a teammate cannot start the wrong agency by accident.
+        with open(os.path.join(out, "START.bat"), "w", newline="\r\n") as fh:
+            fh.write(f"""@echo off
+cd /d "%~dp0"
+set NODE_NAME={name}
+call setup_and_run.bat
+""")
+        with open(os.path.join(out, "START.sh"), "w", newline="\n") as fh:
+            fh.write(f"""#!/bin/bash
+cd "$(dirname "$0")"
+export NODE_NAME={name}
+exec ./setup_and_run.sh
+""")
+        os.chmod(os.path.join(out, "START.sh"), 0o755)
+
+        with open(os.path.join(out, "WHICH-NODE.txt"), "w") as fh:
+            fh.write(f"""{spec['title']}  --  node "{name}"
+
+Database : {spec['db']}  ({per_source[name]['rows']} rows in {spec['table']})
+Build id : {build_id}
+
+Run START.bat (Windows) or ./START.sh (Mac/Linux).
+Everything else is in README-NODE.md.
+""")
+
+        archive = os.path.join(dist, f"node-{name}.zip")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for root, _dirs, files in os.walk(out):
+                for fname in files:
+                    full = os.path.join(root, fname)
+                    zf.write(full, os.path.relpath(full, dist))
+        size = os.path.getsize(archive) / 1024
+        print(f"  dist/node-{name}.zip   {per_source[name]['rows']:>6} rows   {size:>7.0f} KB")
+
+    # Databases that moved to a teammate should not also sit here, or a node
+    # being down could be masked by a stale copy nobody remembers is there.
+    stale = []
+    for name in remote:
+        path = os.path.join(HERE, NODES[name]["db"])
+        if os.path.exists(path):
+            os.replace(path, path + ".shipped")
+            stale.append(NODES[name]["db"])
+    if stale:
+        print(f"\n  moved aside (now owned by a teammate): "
+              f"{', '.join(s + '.shipped' for s in stale)}")
+
+    print(f"""
+Next
+  1. Send each teammate their dist/node-<name>.zip
+  2. They run START.bat, open a tunnel, and send you the URL
+  3. Put the URLs in .env here, then restart the mediator (or POST /api/v1/sync)
+""")
+    return manifest
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--vehicles", type=int, default=1000)
+    ap.add_argument("--local", nargs="*", default=list(DEFAULT_LOCAL),
+                    choices=list(NODES),
+                    help="sources to keep on this machine (default: camera mot)")
+    ap.add_argument("--dist", default="dist")
+    args = ap.parse_args()
+    build(args.vehicles, tuple(args.local), args.dist)

@@ -1,0 +1,12 @@
+# Optional: the semantic half of the schema matcher.
+#
+# This pulls in torch and is a multi-gigabyte download, so it is deliberately
+# NOT in requirements.txt -- a demo should never be waiting on it. Install it
+# only if you want to show semantic matching, and pre-cache the model first:
+#
+#   pip install -r requirements-semantic.txt
+#   python -c "from sentence_transformers import SentenceTransformer as S; S('all-MiniLM-L6-v2')"
+#
+# Then run without IIA_MATCHER_MODE=lexical.
+-r requirements.txt
+sentence-transformers>=2.6

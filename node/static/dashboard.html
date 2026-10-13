@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agency node</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 20'><rect width='32' height='20' rx='3' fill='%23fff' stroke='%23000' stroke-width='2'/><rect x='1' y='1' width='7' height='18' fill='%231F5BB8'/></svg>">
+<style>
+:root{
+  --paper:#EEF1F4; --surface:#fff; --ink:#1A1F26; --ink-soft:#56606C; --rule:#D3D9E0;
+  --navy:#1C355E; --strip:#1F5BB8; --plate:#fff; --plate-ink:#000;
+  --red:#B42318; --red-bg:#FDECEA; --green:#1D7A46; --green-bg:#E6F4EC; --flash:#FFF4C2;
+  --plate-font:"Bahnschrift","DIN Alternate","Arial Narrow","Roboto Condensed",sans-serif;
+  --body-font:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:"Cascadia Mono",Consolas,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#151A21; --surface:#1D242D; --ink:#E4E8ED; --ink-soft:#9AA5B1; --rule:#333D49;
+  --navy:#9DB8E3; --red:#F2877D; --red-bg:#3D1E1B; --green:#6CCB93; --green-bg:#173226; --flash:#4A4218;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--body-font)}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--strip);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+.bar{background:var(--navy);color:#fff}
+@media (prefers-color-scheme:dark){.bar{background:#0F2340}}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;justify-content:space-between;padding:12px 16px}
+.ident{font-family:var(--plate-font);font-size:20px}
+.ident small{font-family:var(--body-font);font-size:13px;opacity:.8;margin-left:10px}
+.status{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;font-size:13px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#8A94A0;margin-right:6px}
+.dot.ok{background:#4CD08A}.dot.bad{background:#FF6B5E}
+.token input{width:170px;padding:5px 9px;border-radius:4px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff}
+.token input::placeholder{color:rgba(255,255,255,.6)}
+.lock{font-size:12px;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.15);white-space:nowrap}
+.lock.open{background:#4CD08A;color:#0B2A18}.lock.bad{background:#FF6B5E;color:#3A0C08}
+.hero{padding:32px 0 18px}
+.hero h1{font-family:var(--plate-font);font-weight:600;font-size:27px;margin:0 0 4px}
+.hero p{margin:0 0 18px;color:var(--ink-soft);max-width:62ch}
+.plate{display:flex;max-width:560px;background:var(--plate);border:3px solid var(--plate-ink);border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3px #9AA3AD}
+.plate .strip{background:var(--strip);color:#fff;width:46px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:6px 0;font:700 11px var(--plate-font);letter-spacing:.06em}
+.plate .strip svg{width:20px;height:20px;margin:4px 0 auto}
+.plate input{flex:1;min-width:0;border:0;background:transparent;color:var(--plate-ink);padding:10px 14px;font:600 36px/1.1 var(--plate-font);letter-spacing:.08em;text-transform:uppercase}
+.plate input::placeholder{color:#B8BEC6}
+.plate input:focus{outline:none}
+.plate:focus-within{outline:3px solid var(--strip);outline-offset:3px}
+.hint{font-size:13px;color:var(--ink-soft);margin-top:8px}
+nav.views{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-top:12px;overflow-x:auto}
+nav.views button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 14px;cursor:pointer;color:var(--ink-soft);font-weight:600;white-space:nowrap}
+nav.views button[aria-selected=true]{color:var(--navy);border-bottom-color:var(--navy)}
+section.view{padding:18px 0 48px}
+section.view[hidden]{display:none}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;color:var(--ink-soft);font-size:13px}
+.btn{border:1px solid var(--rule);background:var(--surface);padding:7px 14px;border-radius:5px;cursor:pointer;font-weight:600}
+.btn:hover:not(:disabled){border-color:var(--navy)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+@media (prefers-color-scheme:dark){.btn.primary{color:#0F2340}}
+.btn.danger{color:var(--red);background:transparent;border-color:transparent;padding:3px 8px;font-weight:500}
+.btn.danger:hover:not(:disabled){border-color:var(--red)}
+.ledger{background:var(--surface);border:1px solid var(--rule);border-radius:6px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-weight:600;color:var(--ink-soft);background:var(--paper)}
+th .ty{font-weight:400;font-size:11px;margin-left:4px;opacity:.8}
+tr:last-child td{border-bottom:0}
+td.key{font-family:var(--plate-font);font-size:15px;letter-spacing:.04em;font-weight:600}
+td.null{color:var(--ink-soft);font-style:italic}
+tr.flash td{background:var(--flash);transition:background 2.5s ease-out}
+tr.fade td{background:transparent}
+.empty{padding:26px;color:var(--ink-soft);white-space:normal}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 18px;max-width:820px}
+.field label{display:block;font-weight:600;margin-bottom:4px}
+.field label .col{font-family:var(--mono);font-weight:400;font-size:12px;color:var(--ink-soft);margin-left:6px}
+.field input{width:100%;padding:8px 10px;border:1px solid var(--rule);border-radius:5px;background:var(--surface)}
+.field input.keyinput{font-family:var(--plate-font);letter-spacing:.05em;text-transform:uppercase;font-size:16px}
+.field .req{color:var(--red)}
+.actions{margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.console textarea{width:100%;min-height:110px;padding:10px;border:1px solid var(--rule);border-radius:5px;background:var(--surface);font:14px/1.5 var(--mono);resize:vertical}
+.console label{display:block;font-weight:600;margin:12px 0 4px}
+.console .params{min-height:46px}
+.msg{margin-top:14px;padding:10px 14px;border-radius:5px;font-size:14px}
+.msg.ok{background:var(--green-bg);color:var(--green)}
+.msg.err{background:var(--red-bg);color:var(--red)}
+.msg[hidden]{display:none}
+.note{font-size:13px;color:var(--ink-soft);max-width:70ch}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:560px){.plate input{font-size:27px}.token input{width:128px}}
+@media (prefers-reduced-motion:reduce){tr.flash td{transition:none}}
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <div class="ident" id="ident">Agency node<small id="subtitle">local silo</small></div>
+  <div class="status">
+    <span id="reach"><span class="dot"></span>Checking node</span>
+    <span id="rows"></span>
+    <span id="build" class="note" style="color:inherit;opacity:.75"></span>
+    <span class="token">
+      <label for="token" class="sr">Write token</label>
+      <input id="token" type="password" autocomplete="off" placeholder="Write token">
+      <span id="lock" class="lock">Read-only</span>
+    </span>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <div class="hero">
+    <h1 id="title">Agency register</h1>
+    <p id="lede">Search, add or remove records in this agency's own database. The mediator sees every change on its next query.</p>
+    <div class="plate">
+      <div class="strip" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 3v7M12 14v7M3 12h7M14 12h7M5.6 5.6l5 5M13.4 13.4l5 5M18.4 5.6l-5 5M10.6 13.4l-5 5"/></svg>
+        IND
+      </div>
+      <input id="search" type="search" spellcheck="false" autocomplete="off" aria-label="Search by identifier" placeholder="DL 3C AB 1234">
+    </div>
+    <div class="hint">Type any part of an identifier. Spaces, hyphens and case are ignored.</div>
+  </div>
+
+  <nav class="views" role="tablist">
+    <button role="tab" id="tab-register" aria-selected="true" aria-controls="view-register">Records</button>
+    <button role="tab" id="tab-add" aria-selected="false" aria-controls="view-add">Add record</button>
+    <button role="tab" id="tab-sql" aria-selected="false" aria-controls="view-sql">SQL console</button>
+  </nav>
+
+  <section class="view" id="view-register" role="tabpanel" aria-labelledby="tab-register">
+    <div class="toolbar">
+      <span id="count">Loading records</span>
+      <span><button class="btn" id="prev" disabled>Previous</button>
+            <button class="btn" id="next" disabled>Next</button></span>
+    </div>
+    <div class="ledger"><table id="grid"><thead></thead><tbody></tbody></table></div>
+    <div class="msg" id="register-msg" hidden></div>
+  </section>
+
+  <section class="view" id="view-add" role="tabpanel" aria-labelledby="tab-add" hidden>
+    <form id="add-form" autocomplete="off">
+      <div class="form" id="fields"></div>
+      <div class="actions">
+        <button class="btn primary" type="submit" id="save">Add record</button>
+        <button class="btn" type="reset">Clear</button>
+        <span class="note" id="save-note"></span>
+      </div>
+    </form>
+    <div class="msg" id="add-msg" hidden></div>
+  </section>
+
+  <section class="view console" id="view-sql" role="tabpanel" aria-labelledby="tab-sql" hidden>
+    <p class="note">Runs against this node only. Without a valid token the connection is read-only, enforced by SQLite itself.</p>
+    <label for="sql">Query</label>
+    <textarea id="sql" spellcheck="false"></textarea>
+    <label for="params">Parameters <span class="note">(optional JSON, referenced as :name)</span></label>
+    <textarea id="params" class="params" spellcheck="false" placeholder='{"mark": "DL-3C-AB-1234"}'></textarea>
+    <div class="actions"><button class="btn primary" id="run">Run query</button>
+      <span class="note">Ctrl+Enter also runs</span></div>
+    <div class="msg" id="sql-msg" hidden></div>
+    <div class="ledger" id="sql-out" hidden><table><thead></thead><tbody></tbody></table></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const PAGE = 25;
+  const $ = (id) => document.getElementById(id);
+  const state = {node:"", table:"", key:"", cols:[], sample:{}, offset:0, total:0, token:"", valid:false};
+  const q = (n) => '"' + String(n).replace(/"/g,'""') + '"';
+  const norm = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g,"");
+
+  async function api(path, body){
+    const headers = {"Content-Type":"application/json"};
+    if (state.token) headers["X-Node-Token"] = state.token;
+    const res = await fetch(path, body ? {method:"POST",headers,body:JSON.stringify(body)} : {headers});
+    if (!res.ok) throw new Error(`${path} returned HTTP ${res.status}`);
+    return res.json();
+  }
+  async function sql(query, params){
+    const r = await api("/sql", {query, params: params||{}});
+    if (!r.success) throw new Error(r.error);
+    return r;
+  }
+  const show = (el,kind,text) => { el.className="msg "+kind; el.textContent=text; el.hidden=false; };
+  const hide = (el) => { el.hidden = true; };
+
+  async function refreshHealth(){
+    try{
+      const h = await api("/health");
+      $("reach").innerHTML = '<span class="dot ok"></span>Node online';
+      $("rows").textContent = (h.rows ?? 0).toLocaleString("en-IN") + " records";
+      if (h.build_id) $("build").textContent = "build " + h.build_id;
+      if (!h.writable){
+        $("token").disabled = true; $("token").placeholder = "Writes disabled";
+        $("lock").textContent = "Read-only node";
+      }
+      return h;
+    }catch(e){
+      $("reach").innerHTML = '<span class="dot bad"></span>Node unreachable';
+      throw e;
+    }
+  }
+
+  let authSeq = 0;
+  async function checkToken(){
+    const seq = ++authSeq; state.valid = false;
+    if (state.token){ try{ state.valid = (await api("/auth")).valid; }catch{ state.valid=false; } }
+    if (seq === authSeq) updateLock();
+  }
+  function updateLock(){
+    const open = !!state.valid, lock = $("lock");
+    lock.textContent = open ? "Writes unlocked" : state.token ? "Token rejected" : "Read-only";
+    lock.classList.toggle("open", open);
+    lock.classList.toggle("bad", !open && !!state.token);
+    $("save").disabled = !open;
+    $("save-note").textContent = open ? ""
+      : state.token ? "This node does not accept that token."
+      : "Enter the write token above to add records.";
+    document.querySelectorAll("button[data-del]").forEach(b => b.disabled = !open);
+  }
+  let tokenTimer;
+  $("token").addEventListener("input", e => {
+    state.token = e.target.value.trim();
+    clearTimeout(tokenTimer); tokenTimer = setTimeout(checkToken, 300);
+  });
+
+  const tabs = ["register","add","sql"];
+  const select = (name) => tabs.forEach(t => {
+    $("tab-"+t).setAttribute("aria-selected", String(t===name));
+    $("view-"+t).hidden = t !== name;
+  });
+  tabs.forEach(t => $("tab-"+t).addEventListener("click", () => select(t)));
+
+  function renderTable(table, rows, cols, opts={}){
+    const thead = table.querySelector("thead"), tbody = table.querySelector("tbody");
+    thead.innerHTML=""; tbody.innerHTML="";
+    const hr = document.createElement("tr");
+    cols.forEach(c => {
+      const th = document.createElement("th"); th.textContent = c.name;
+      if (c.type){ const s=document.createElement("span"); s.className="ty"; s.textContent=c.type.toLowerCase(); th.appendChild(s); }
+      hr.appendChild(th);
+    });
+    if (opts.deletable) hr.appendChild(document.createElement("th"));
+    thead.appendChild(hr);
+    rows.forEach(row => {
+      const tr = document.createElement("tr");
+      cols.forEach(c => {
+        const td = document.createElement("td"); const v = row[c.name];
+        if (v === null || v === undefined){ td.textContent="none"; td.className="null"; }
+        else td.textContent = typeof v === "object" ? JSON.stringify(v) : String(v);
+        if (c.name === state.key && opts.deletable) td.classList.add("key");
+        tr.appendChild(td);
+      });
+      if (opts.deletable){
+        const td=document.createElement("td"), b=document.createElement("button");
+        b.className="btn danger"; b.textContent="Remove"; b.dataset.del=row[state.key];
+        b.disabled = !state.valid;
+        b.addEventListener("click", () => removeRecord(row[state.key]));
+        td.appendChild(b); tr.appendChild(td);
+      }
+      if (opts.flash && String(row[state.key]) === String(opts.flash)){
+        tr.classList.add("flash");
+        requestAnimationFrame(() => requestAnimationFrame(() => tr.classList.add("fade")));
+      }
+      tbody.appendChild(tr);
+    });
+  }
+
+  let searchTimer;
+  $("search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { state.offset=0; select("register"); loadPage(); }, 250);
+  });
+  $("prev").addEventListener("click", () => { state.offset=Math.max(0,state.offset-PAGE); loadPage(); });
+  $("next").addEventListener("click", () => { state.offset+=PAGE; loadPage(); });
+
+  async function loadPage(flash){
+    const msg = $("register-msg"); hide(msg);
+    const needle = norm($("search").value);
+    const keyexpr = `REPLACE(REPLACE(REPLACE(UPPER(${q(state.key)}),'-',''),' ',''),'.','')`;
+    const where = needle ? `WHERE ${keyexpr} LIKE :needle` : "";
+    const params = needle ? {needle:"%"+needle+"%"} : {};
+    try{
+      const [count,page] = await Promise.all([
+        sql(`SELECT COUNT(*) AS n FROM ${q(state.table)} ${where}`, params),
+        sql(`SELECT * FROM ${q(state.table)} ${where} ORDER BY ${q(state.key)} LIMIT :lim OFFSET :off`,
+            {...params, lim:PAGE, off:state.offset}),
+      ]);
+      state.total = count.rows[0].n;
+      const rows = page.rows;
+      const from = state.total ? state.offset+1 : 0, to = state.offset+rows.length;
+      $("count").textContent = needle
+        ? `${state.total.toLocaleString("en-IN")} matching ${needle}, showing ${from}-${to}`
+        : `${state.total.toLocaleString("en-IN")} records, showing ${from}-${to}`;
+      $("prev").disabled = state.offset === 0;
+      $("next").disabled = to >= state.total;
+      renderTable($("grid"), rows, state.cols, {deletable:true, flash});
+      if (!rows.length){
+        $("grid").querySelector("tbody").innerHTML =
+          `<tr><td class="empty" colspan="${state.cols.length+1}">No record here matches ${needle||"that search"}. ` +
+          `To the mediator, that absence is evidence this agency holds nothing for it.</td></tr>`;
+      }
+    }catch(e){ show(msg,"err","Could not read the register: "+e.message); }
+  }
+
+  async function removeRecord(key){
+    const msg = $("register-msg");
+    if (!confirm(`Remove ${key} from this agency's records?\n\nThe mediator will see it as absent on its next query.`)) return;
+    try{
+      const r = await sql(`DELETE FROM ${q(state.table)} WHERE ${q(state.key)} = :k`, {k:key});
+      await loadPage(); refreshHealth();
+      show(msg,"ok",`Removed ${key} (${r.affected} row, ${r.elapsed_ms} ms).`);
+    }catch(e){ show(msg,"err",`Could not remove ${key}: ${e.message}`); }
+  }
+
+  const inputType = (t) => {
+    t = (t||"").toUpperCase();
+    if (t.startsWith("DATETIME")||t.startsWith("TIMESTAMP")) return "datetime-local";
+    if (t.startsWith("DATE")) return "date";
+    if (/INT|REAL|FLOA|DOUB|NUMERIC|DECIMAL/.test(t)) return "number";
+    return "text";
+  };
+  function buildForm(){
+    const box = $("fields"); box.innerHTML="";
+    state.cols.forEach(c => {
+      const isKey = c.name === state.key;
+      const wrap = document.createElement("div"); wrap.className="field";
+      const id = "f-"+c.name;
+      const label = document.createElement("label"); label.htmlFor=id;
+      label.textContent = c.name.replace(/_/g," ").replace(/^./, m=>m.toUpperCase());
+      if (isKey){ const r=document.createElement("span"); r.className="req"; r.textContent=" *"; label.appendChild(r); }
+      const col = document.createElement("span"); col.className="col"; col.textContent=(c.type||"").toLowerCase();
+      label.appendChild(col);
+      const input = document.createElement("input");
+      input.id=id; input.name=c.name; input.type=inputType(c.type);
+      if (input.type==="number") input.step="any";
+      if (isKey){ input.required=true; input.className="keyinput"; }
+      const ex = state.sample[c.name];
+      if (ex !== null && ex !== undefined && input.type === "text") input.placeholder = "e.g. "+ex;
+      wrap.append(label,input); box.appendChild(wrap);
+    });
+  }
+  $("add-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("add-msg"); hide(msg);
+    const cols=[], params={};
+    state.cols.forEach((c,i) => {
+      let v = $("f-"+c.name).value.trim();
+      if (c.name === state.key) v = v.toUpperCase();
+      if (v === "") return;
+      if (inputType(c.type) === "number") v = Number(v);
+      cols.push(c.name); params["v"+i]=v;
+    });
+    const keyIdx = state.cols.findIndex(c => c.name === state.key);
+    const keyVal = params["v"+keyIdx];
+    const binds = Object.keys(params).map(k => ":"+k).join(", ");
+    try{
+      const r = await sql(`INSERT INTO ${q(state.table)} (${cols.map(q).join(", ")}) VALUES (${binds})`, params);
+      e.target.reset();
+      $("search").value = keyVal || ""; state.offset = 0;
+      select("register"); await loadPage(keyVal); refreshHealth();
+      show($("register-msg"),"ok",`Added ${keyVal} (${r.elapsed_ms} ms). It is now visible to the mediator.`);
+    }catch(err){
+      show(msg,"err","Could not add the record: " +
+        (/UNIQUE/i.test(err.message) ? "a record with that identifier already exists. "+err.message : err.message));
+    }
+  });
+
+  $("run").addEventListener("click", async () => {
+    const msg=$("sql-msg"), out=$("sql-out"); hide(msg); out.hidden=true;
+    let params={};
+    const raw = $("params").value.trim();
+    if (raw){ try{ params=JSON.parse(raw); }
+      catch{ show(msg,"err",'Parameters must be a JSON object, for example {"mark": "DL-3C-AB-1234"}.'); return; } }
+    try{
+      const r = await sql($("sql").value, params);
+      if (r.rows){
+        const cols = r.rows.length ? Object.keys(r.rows[0]).map(name => ({name,type:""})) : [];
+        renderTable(out.querySelector("table"), r.rows, cols);
+        out.hidden = !r.rows.length;
+        show(msg,"ok",`${r.rows.length} row(s) in ${r.elapsed_ms} ms.`);
+      } else {
+        show(msg,"ok",`Done: ${r.affected} row(s) affected in ${r.elapsed_ms} ms.`);
+        loadPage(); refreshHealth();
+      }
+    }catch(e){ show(msg,"err",e.message); }
+  });
+  $("sql").addEventListener("keydown", e => { if ((e.ctrlKey||e.metaKey) && e.key==="Enter") $("run").click(); });
+
+  (async () => {
+    try{
+      const h = await refreshHealth();
+      state.node = h.node;
+      const s = await api("/schema");
+      // The node serves one agency; pick its largest table as the register.
+      const names = Object.keys(s.tables);
+      state.table = names.reduce((a,b) => (h.tables?.[b] ?? 0) > (h.tables?.[a] ?? 0) ? b : a, names[0]);
+      const t = s.tables[state.table];
+      state.cols = t.columns || t;
+      state.key = (t.primary_key && t.primary_key[0]) || state.cols[0].name;
+      const agency = state.node.toUpperCase();
+      document.title = `${agency} agency node`;
+      $("ident").firstChild.textContent = `${agency} agency node`;
+      $("subtitle").textContent = `table ${state.table}`;
+      const titles = {rto:"Regional Transport Office register", insurance:"Motor policy ledger",
+                      police:"Theft and scrap register", camera:"Roadside ANPR reads",
+                      mot:"Ministry compliance reports"};
+      $("title").textContent = titles[state.node] || `${agency} register`;
+      const sample = await sql(`SELECT * FROM ${q(state.table)} LIMIT 1`);
+      state.sample = sample.rows[0] || {};
+      if (state.sample[state.key]) $("search").placeholder = state.sample[state.key];
+      $("sql").value = `SELECT * FROM ${state.table}\nWHERE ${state.key} = :k`;
+      $("params").value = state.sample[state.key] ? JSON.stringify({k:state.sample[state.key]}) : "";
+      buildForm(); updateLock(); loadPage();
+    }catch(e){ show($("register-msg"),"err","The dashboard could not load: "+e.message); }
+  })();
+})();
+</script>
+</body>
+</html>
