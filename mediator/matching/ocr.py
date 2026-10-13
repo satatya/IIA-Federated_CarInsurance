@@ -144,51 +144,85 @@ def _grammar_fit(norm: Optional[str]) -> float:
     return 0.1 if 8 <= len(norm) <= 11 else 0.0
 
 
+def _plausible_length(norm: Optional[str]) -> float:
+    """Indian marks are 8-11 characters; a fragment cannot be a plate."""
+    if not norm:
+        return 0.0
+    return 1.0 if 8 <= len(norm) <= 11 else 0.15
+
+
+def _read_rows(img: Image.Image, rows) -> Tuple[str, float]:
+    """Recognise each row of a two-row plate separately, then join top to bottom."""
+    texts, confs = [], []
+    for row in rows:
+        t, c = read_crop(img.crop(_region(row, img)))
+        texts.append(t)
+        confs.append(c)
+    return " ".join(texts), (min(confs) if confs else 0.0)
+
+
 def read_image(img: Image.Image) -> Dict:
     """
-    Read a plate from any image: a camera crop or a photo of a car.
-
-    Returns every OCR pass and the merged, grammar-ranked hypotheses.
+    Read a plate from any image: a camera crop, a photo of a car, or a
+    two-row (square) plate. Returns every OCR pass and the merged,
+    grammar-ranked hypotheses.
     """
     t0 = time.perf_counter()
     passes: List[Dict] = []
-    boxes = _detect(img)
-    regions = []
-    lines = _lines(boxes)
+    lines = _lines(_detect(img))
+    candidates = []                       # (kind, rows) where rows is a list of box lists
     for i, line in enumerate(lines):
-        regions.append(("line", line["boxes"]))
+        candidates.append(("line", [line["boxes"]]))
         if i + 1 < len(lines):
-            regions.append(("two-line", line["boxes"] + lines[i + 1]["boxes"]))
-    best_region, best_score = None, -1.0
-    for kind, bxs in regions:
-        box = _region(bxs, img)
-        crop = img.crop(box)
-        if kind == "two-line":
-            # stack the two rows side by side so recognition sees one line
-            top = [b for b in bxs if b in lines[0]["boxes"]] or bxs
-            text = " ".join(b["text"] for b in sorted(bxs, key=lambda b: (b["y0"] > top[0]["y1"], b["x0"])))
-            conf = min(b["score"] for b in bxs)
+            candidates.append(("two-row", [line["boxes"], lines[i + 1]["boxes"]]))
+
+    best, best_score = None, -1.0
+    for kind, rows in candidates:
+        if kind == "line":
+            box = _region(rows[0], img)
+            text, conf = read_crop(img.crop(box))
         else:
-            text, conf = read_crop(crop)
+            box = _region(rows[0] + rows[1], img)
+            text, conf = _read_rows(img, rows)
         norm = plate_text.normalise(text)
-        fit = _grammar_fit(norm)
-        score = fit + 0.5 * conf
+        fit = _grammar_fit(norm) * _plausible_length(norm)
         passes.append({"pass": f"detect:{kind}", "text": text, "normalised": norm,
                        "confidence": round(conf, 4), "valid": plate_text.is_valid(norm),
                        "region": box})
+        score = fit + 0.5 * conf
         if score > best_score:
-            best_region, best_score = box, score
-    if best_region is None:
-        best_region = (0, 0, img.width, img.height)
-    for p in read_crop_passes(img.crop(best_region)):
-        p["pass"] = "region:" + p["pass"]
-        passes.append(p)
+            best, best_score = (kind, rows, box), score
 
-    readings = [(p["text"], max(p["confidence"], 0.05) * (1.0 + _grammar_fit(p["normalised"])), p["pass"])
+    if best is None:                       # nothing detected: treat the image as a crop
+        best = ("line", None, (0, 0, img.width, img.height))
+    kind, rows, box = best
+    if kind == "two-row":
+        # enhancement passes, row by row
+        for name, variant in _variants(img):
+            scale = variant.width / img.width
+            texts = []
+            for row in rows:
+                rx0, ry0, rx1, ry1 = _region(row, img)
+                texts.append(read_crop(variant.crop((int(rx0 * scale), int(ry0 * scale),
+                                                     int(rx1 * scale), int(ry1 * scale))))[0])
+            text = " ".join(texts)
+            norm = plate_text.normalise(text)
+            passes.append({"pass": "rows:" + name, "text": text, "normalised": norm,
+                           "confidence": 0.5, "valid": plate_text.is_valid(norm)})
+    else:
+        for p in read_crop_passes(img.crop(box)):
+            p["pass"] = "region:" + p["pass"]
+            passes.append(p)
+
+    readings = [(p["text"],
+                 max(p["confidence"], 0.05) * (1.0 + _grammar_fit(p["normalised"]))
+                 * _plausible_length(p["normalised"]),
+                 p["pass"])
                 for p in passes if p["normalised"]]
     hyps = plate_text.hypotheses(readings)
     return {"passes": passes, "hypotheses": [h.as_dict() for h in hyps],
-            "region": best_region, "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}
+            "region": box, "layout": kind,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}
 
 
 def read_camera_crop(img: Image.Image, crop_box=None) -> Dict:
