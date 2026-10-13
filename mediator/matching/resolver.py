@@ -202,6 +202,9 @@ class Resolver:
             "decision": band,
             "bands": {"auto": self.scorer.tau_auto, "abstain_if_none": self.scorer.tau_none},
             "candidate_stats": stats,
+            # every plate that was scored, not only the top_n shown: a later change
+            # to any of them can change this answer
+            "candidate_plates": plates,
         }
 
 
