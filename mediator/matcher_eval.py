@@ -70,7 +70,7 @@ REGIMES = {
         "insured_name": "insd_nm", "vehicle_desc": "veh_dsc", "chassis_no": "chs_no",
         "vehicle_colour": "veh_clr", "frame_ref": "frm_rf", "ocr_text": "ocr_txt",
         "seen_colour": "sn_clr", "seen_make": "sn_mk", "seen_model": "sn_mdl",
-        "seen_type": "sn_typ",
+        "seen_type": "sn_typ", "ocr_passes": "ocr_pss", "cleanse_status": "cln_sts",
     },
     "synonymous": {
         "registration_mark": "licence_tag", "holder_name": "keeper",
@@ -97,6 +97,7 @@ REGIMES = {
         "frame_ref": "snapshot_uri", "ocr_text": "recognised_string",
         "seen_colour": "detected_livery", "seen_make": "detected_oem",
         "seen_model": "detected_variant", "seen_type": "detected_segment",
+        "ocr_passes": "recognition_attempts", "cleanse_status": "curation_state",
     },
     "opaque": {},   # filled in programmatically: c1, c2, c3, ...
 }

@@ -36,6 +36,7 @@ Set IIA_MATCHER_MODE=lexical to force that path.
 """
 
 import os
+import json
 import re
 
 import Levenshtein
@@ -186,6 +187,14 @@ GLOBAL_SCHEMA = {
         "kind": "text",
         "description": "raw ocr text read by the optical character recognition engine",
     },
+    "ocr_evidence": {
+        "kind": "text",
+        "description": "every ocr pass reading of the plate image with its confidence json",
+    },
+    "quality_status": {
+        "kind": "text",
+        "description": "data quality cleanse status of this record after cleansing",
+    },
 }
 
 # Which sources are expected to be able to supply which attributes. This is the
@@ -202,7 +211,8 @@ SOURCE_SCOPE = {
                "vehicle_description", "colour"],
     "camera": ["vehicle_mark", "sighting_id", "sighting_time",
                "sighting_place", "read_quality", "make", "model", "colour",
-               "vehicle_category", "sighting_image", "raw_ocr_text"],
+               "vehicle_category", "sighting_image", "raw_ocr_text",
+               "ocr_evidence", "quality_status"],
     "mot": ["vehicle_mark", "finding", "severity", "finding_confidence",
             "evidence", "raised_on", "source_sighting"],
 }
@@ -501,6 +511,19 @@ def _share(values, test):
     return sum(1 for v in values if test(v)) / len(values)
 
 
+# The cleansing engine's status vocabulary (cleansing/engine.py writes these).
+QUALITY_STATUSES = {"as_recorded", "corrected", "confirmed", "junk", "unregistered",
+                    "clone_suspect"}
+
+
+def _is_pass_json(value) -> bool:
+    try:
+        data = json.loads(value) if isinstance(value, str) else value
+        return isinstance(data, dict) and isinstance(data.get("passes"), list)
+    except (TypeError, ValueError):
+        return False
+
+
 def _recognisers():
     """Value-level recognisers, one per attribute that has a telltale shape."""
     import catalog
@@ -525,6 +548,9 @@ def _recognisers():
             vals, lambda v: has_model(v) and (catalog.canonical_make(v) is not None or "(" in str(v))),
         "sighting_image": lambda vals: _share(
             vals, lambda v: str(v).lower().endswith((".jpg", ".jpeg", ".png"))),
+        "ocr_evidence": lambda vals: _share(vals, _is_pass_json),
+        "quality_status": lambda vals: _share(
+            vals, lambda v: str(v).strip().lower() in QUALITY_STATUSES),
         "registered_on": lambda vals: _share(vals, date_like),
         "cover_begins": lambda vals: _share(vals, date_like),
         "cover_ends": lambda vals: _share(vals, date_like),
