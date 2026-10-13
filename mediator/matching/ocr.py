@@ -5,7 +5,11 @@ Two lessons from measuring this engine shaped the code:
 
 * its text detector splits a plate at the spaces between groups, and the
   default `text_score` of 0.5 silently discards short groups such as "VY";
-* recognition alone on a tight plate crop is fast (~17 ms) and accurate.
+* recognition alone on a tight plate crop is fast (~17 ms) and accurate;
+* its text-direction classifier turns about 2% of upright plate crops upside
+  down and reads garbage ("0E6L MXH S010" for DL 05 HXW 7930), so it is off,
+  and a 180-degree reading is tried only when no upright reading fits the
+  plate grammar.
 
 So known crops (camera captures, where an ANPR localiser has already found the
 plate) go straight to recognition, and arbitrary images go through detection
@@ -42,7 +46,9 @@ def _engine():
             raise OCRUnavailable(
                 "OCR engine not installed. On the mediator laptop run: "
                 "pip install rapidocr_onnxruntime   (typed plates still work)") from exc
-        _ENGINE = RapidOCR()
+        eng = RapidOCR()
+        eng.use_angle_cls = False          # plates are upright; see the module notes
+        _ENGINE = eng
     return _ENGINE
 
 
@@ -89,6 +95,13 @@ def read_crop_passes(img: Image.Image) -> List[Dict]:
         norm = plate_text.normalise(text)
         out.append({"pass": name, "text": text, "normalised": norm,
                     "confidence": round(conf, 4), "valid": plate_text.is_valid(norm)})
+    if not any(p["valid"] for p in out):
+        # an upside-down crop: keep the turned reading only if it is a valid plate
+        text, conf = read_crop(img.rotate(180))
+        norm = plate_text.normalise(text)
+        if plate_text.is_valid(norm):
+            out.append({"pass": "rotated", "text": text, "normalised": norm,
+                        "confidence": round(conf, 4), "valid": True})
     return out
 
 
@@ -126,10 +139,15 @@ def _lines(boxes):
     return lines
 
 
-def _region(boxes, img, pad=4):
-    x0 = max(0, int(min(b["x0"] for b in boxes)) - pad)
+def _region(boxes, img, pad=4, grow=0.0):
+    """Bounding box of `boxes`; `grow` widens it by that fraction of its height
+    on each side, because a blurred plate's outer characters are often outside
+    the detector's boxes."""
+    h = max(b["y1"] for b in boxes) - min(b["y0"] for b in boxes)
+    px = pad + int(grow * h)
+    x0 = max(0, int(min(b["x0"] for b in boxes)) - px)
     y0 = max(0, int(min(b["y0"] for b in boxes)) - pad)
-    x1 = min(img.width, int(max(b["x1"] for b in boxes)) + pad)
+    x1 = min(img.width, int(max(b["x1"] for b in boxes)) + px)
     y1 = min(img.height, int(max(b["y1"] for b in boxes)) + pad)
     return (x0, y0, x1, y1)
 
@@ -165,21 +183,38 @@ def read_image(img: Image.Image) -> Dict:
     """
     Read a plate from any image: a camera crop, a photo of a car, or a
     two-row (square) plate. Returns every OCR pass and the merged,
-    grammar-ranked hypotheses.
+    grammar-ranked hypotheses. An upside-down photo is read turned round when
+    nothing upright fits the plate grammar.
     """
     t0 = time.perf_counter()
+    out = _read_image_once(img)
+    if not any(p.get("valid") for p in out["passes"]):
+        turned = _read_image_once(img.rotate(180, expand=True))
+        if any(p.get("valid") for p in turned["passes"]):
+            out = turned
+            out["layout"] += " (photo was upside down)"
+    out["elapsed_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+    return out
+
+
+def _read_image_once(img: Image.Image) -> Dict:
     passes: List[Dict] = []
     lines = _lines(_detect(img))
-    candidates = []                       # (kind, rows) where rows is a list of box lists
+    candidates = [("whole", None)]        # (kind, rows) where rows is a list of box lists
     for i, line in enumerate(lines):
         candidates.append(("line", [line["boxes"]]))
+        candidates.append(("line+", [line["boxes"]]))
         if i + 1 < len(lines):
             candidates.append(("two-row", [line["boxes"], lines[i + 1]["boxes"]]))
 
     best, best_score = None, -1.0
     for kind, rows in candidates:
-        if kind == "line":
-            box = _region(rows[0], img)
+        if kind == "whole":
+            # a scan of just the plate: the image is its own crop
+            box = (0, 0, img.width, img.height)
+            text, conf = read_crop(img)
+        elif kind in ("line", "line+"):
+            box = _region(rows[0], img, grow=0.0 if kind == "line" else 0.6)
             text, conf = read_crop(img.crop(box))
         else:
             box = _region(rows[0] + rows[1], img)
@@ -194,7 +229,7 @@ def read_image(img: Image.Image) -> Dict:
             best, best_score = (kind, rows, box), score
 
     if best is None:                       # nothing detected: treat the image as a crop
-        best = ("line", None, (0, 0, img.width, img.height))
+        best = ("whole", None, (0, 0, img.width, img.height))
     kind, rows, box = best
     if kind == "two-row":
         # enhancement passes, row by row
@@ -221,8 +256,7 @@ def read_image(img: Image.Image) -> Dict:
                 for p in passes if p["normalised"]]
     hyps = plate_text.hypotheses(readings)
     return {"passes": passes, "hypotheses": [h.as_dict() for h in hyps],
-            "region": box, "layout": kind,
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}
+            "region": box, "layout": kind}
 
 
 def read_camera_crop(img: Image.Image, crop_box=None) -> Dict:
