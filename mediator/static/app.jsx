@@ -309,6 +309,7 @@ function DetailPage({ report, onNavigate, toast }) {
             <div className={`status-banner ${bannerCls}`}>{bannerText}</div>
 
             <div className="report-grid">
+                <PBVehicleExtras d={d} onNavigate={onNavigate} toast={toast} />
                 <div className="card card-full">
                     <div className="card-header">Assessment</div>
                     <div className="card-body">
@@ -486,7 +487,9 @@ function DetailPage({ report, onNavigate, toast }) {
                                         <td style={{ fontSize:'0.78rem' }}>{fmtDateTime(sg.at)}</td>
                                         <td style={{ fontSize:'0.78rem' }}>{sg.place}
                                             <span style={{ opacity:0.55 }}> &nbsp;read {(sg.read_quality*100).toFixed(0)}%</span>
+                                            {sg.seen && <div style={{ opacity:0.55 }}>seen: {sg.seen}</div>}
                                         </td>
+                                        <td>{sg.image && <PBFrame src={sg.image} height={26} />}</td>
                                     </tr>
                                 ))}
                             </tbody></table>
@@ -1249,7 +1252,7 @@ function UnresolvedPage({ onNavigate, toast }) {
                     <div className="card">
                         <div className="card-body" style={{ padding: 0, maxHeight: 520, overflowY: 'auto' }}>
                             <table className="data-table">
-                                <thead><tr><th>Mark read</th><th>Plate grammar</th><th>Confusable key</th><th>Reads</th><th>Last seen</th><th>Outcome</th></tr></thead>
+                                <thead><tr><th>Mark read</th><th>Plate grammar</th><th>Confusable key</th><th>Reads</th><th>Last seen</th><th>Part A</th><th>Part B matcher</th></tr></thead>
                                 <tbody>
                                     {data.reads.map(r => (
                                         <tr key={r.canonical_mark}>
@@ -1261,6 +1264,7 @@ function UnresolvedPage({ onNavigate, toast }) {
                                             <td>{r.read_count}</td>
                                             <td style={{ fontSize:'0.78rem' }}>{fmtDateTime(r.sightings?.[0]?.at)}</td>
                                             <td><Badge type="accent">abstained</Badge></td>
+                                            <td><PBUnresolvedGuess m={r.matcher} /></td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -1271,12 +1275,11 @@ function UnresolvedPage({ onNavigate, toast }) {
                     <div className="card" style={{ marginTop: 16 }}>
                         <div className="card-header">Where Part B picks this up</div>
                         <div className="card-body" style={{ fontSize:'0.87rem', lineHeight:1.7 }}>
-                            The confusable key collapses glyphs the ANPR stack confuses (O with 0, B with 8,
-                            I with 1), so two marks sharing a key are candidates for the same vehicle. Part A
-                            computes the key but does not act on it, because acting on it means producing a
-                            match that might be wrong. Part B will turn each of these rows into a ranked
-                            candidate set with probabilities, and report only when the leading candidate
-                            clears a threshold.
+                            Part A abstains on every one of these. Part B's matcher (last column) turns each into
+                            a ranked candidate set with calibrated probabilities: AUTO when one registered vehicle
+                            is near certain, REVIEW when a person should choose, ABSTAIN when no registered vehicle
+                            is the likely source (an unregistered vehicle, or an unreadable plate). The Data Quality page applies
+                            those decisions to the records, with an audit log and undo.
                         </div>
                     </div>
                 </>
@@ -1534,14 +1537,19 @@ function App() {
 
     const tabs = [
         { id: 'dashboard', label: 'Dashboard' },
+        { id: 'match', label: 'Plate Match', partb: true },
+        { id: 'quality', label: 'Data Quality', partb: true },
+        { id: 'camera', label: 'Camera Reads', partb: true },
+        { id: 'algorithm', label: 'Algorithm', partb: true },
+        { id: 'vibe', label: 'Vibe Coding', partb: true },
         { id: 'vehicles', label: 'All Vehicles' },
         { id: 'flagged', label: 'Flagged' },
         { id: 'unresolved', label: 'Unattributed' },
         { id: 'reports', label: 'Reports' },
         { id: 'federation', label: 'Federation' },
-        { id: 'schema', label: 'Schema Mapping' },
-        { id: 'sql', label: 'SQL Console' },
-        { id: 'logs', label: 'Network Logs' },
+        { id: 'schema', label: 'Schema' },
+        { id: 'sql', label: 'SQL' },
+        { id: 'logs', label: 'Logs' },
     ];
 
     let content;
@@ -1558,6 +1566,11 @@ function App() {
         case 'schema': content = <SchemaPage toast={addToast} />; break;
         case 'sql': content = <SqlConsolePage toast={addToast} />; break;
         case 'logs': content = <NetworkLogsPage toast={addToast} />; break;
+        case 'match': content = <PlateMatchPage onNavigate={navigate} toast={addToast} />; break;
+        case 'quality': content = <DataQualityPage onNavigate={navigate} toast={addToast} />; break;
+        case 'camera': content = <CameraReadsPage onNavigate={navigate} toast={addToast} />; break;
+        case 'algorithm': content = <AlgorithmPage />; break;
+        case 'vibe': content = <VibePage />; break;
         default: content = <DashboardPage onNavigate={navigate} toast={addToast} />;
     }
 
@@ -1569,13 +1582,13 @@ function App() {
                 <div className="header-inner">
                     <div className="header-brand" style={{ cursor: 'pointer' }} onClick={() => navigate('dashboard')}>
                         <h1><span>MoT</span> Vehicle Status</h1>
-                        <span className="header-subtitle">GAV Mediator &mdash; Part A</span>
+                        <span className="header-subtitle">GAV Mediator &mdash; Part B: integration under uncertainty</span>
                     </div>
                     <nav className="header-nav">
                         {tabs.map(t => (
                             <button
                                 key={t.id}
-                                className={`nav-btn ${page === t.id ? 'active' : ''}`}
+                                className={`nav-btn ${page === t.id ? 'active' : ''} ${t.partb ? 'nav-partb' : ''}`}
                                 onClick={() => navigate(t.id)}
                             >{t.label}</button>
                         ))}
@@ -1586,7 +1599,7 @@ function App() {
             <main className="main-content">{content}</main>
 
             <footer className="footer">
-                CSE656 Information Integration &amp; Application &mdash; IIIT Delhi &nbsp;|&nbsp; Part A: traditional data integration
+                CSE656 Information Integration &amp; Application &mdash; IIIT Delhi &nbsp;|&nbsp; Group 4 &nbsp;|&nbsp; Part A: data integration &nbsp;&middot;&nbsp; Part B: entity matching and cleansing under noise
             </footer>
         </>
     );
