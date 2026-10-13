@@ -30,6 +30,7 @@ Usage
     python cluster_build.py --vehicles 500 --workers 4
     python cluster_build.py --skip-train    # data only; train later with
                                             #   python -m matching.train
+    python cluster_build.py --match-only    # re-render only the matcher's captures
 """
 from __future__ import annotations
 
@@ -83,6 +84,29 @@ def _row_count(db_path: str, table: str) -> int:
         return con.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
     finally:
         con.close()
+
+
+def rebuild_match_dataset(match_reads: int = 3000, workers: int = 2):
+    """Re-render only the matcher's labelled captures, from the fleet in ground_truth.json.
+
+    The agency databases are untouched, so no bundle needs resending. The
+    captures come out exactly as a full build would make them: same fleet, same
+    seed.
+    """
+    sys.path.insert(0, HERE)
+    import data_generator
+    with open(os.path.join(HERE, "ground_truth.json")) as fh:
+        fleet = json.load(fh)["vehicles"]
+    models = os.path.join(HERE, "models")
+    os.makedirs(models, exist_ok=True)
+    print(f"Rendering {match_reads} labelled captures for the matcher from ground_truth.json")
+    dataset = data_generator.generate_match_dataset(fleet, n_reads=match_reads, workers=workers)
+    with open(os.path.join(models, "match_dataset.json"), "w") as fh:
+        json.dump(dataset, fh)
+    with open(os.path.join(models, "typed_queries.json"), "w") as fh:
+        json.dump(data_generator.typed_queries(fleet), fh)
+    misread = sum(1 for d in dataset if d["ocr_text"] and d["ocr_text"].replace(" ", "").upper() != d["true_plate"])
+    print(f"  {len(dataset)} captures, {misread} misread by the OCR")
 
 
 def build(num_vehicles: int = 1000, local=DEFAULT_LOCAL, dist_dir: str = "dist",
@@ -230,6 +254,14 @@ if __name__ == "__main__":
     ap.add_argument("--match-reads", type=int, default=3000)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--skip-train", action="store_true")
+    ap.add_argument("--match-only", action="store_true",
+                    help="re-render only the matcher's captures from ground_truth.json")
     args = ap.parse_args()
-    build(args.vehicles, tuple(args.local), args.dist, args.match_reads, args.workers,
-          args.skip_train)
+    if args.match_only:
+        rebuild_match_dataset(args.match_reads, args.workers)
+        if not args.skip_train:
+            from matching import train as matcher_train
+            matcher_train.main([])
+    else:
+        build(args.vehicles, tuple(args.local), args.dist, args.match_reads, args.workers,
+              args.skip_train)

@@ -684,7 +684,7 @@ def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
 # ======================================================================
 
 def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=None,
-                           unregistered_share=0.08, twin_share=0.15):
+                           unregistered_share=0.15, twin_share=0.15, near_miss_share=0.6):
     """
     Captures that never enter an agency database. Each knows its true vehicle,
     so the matcher can be trained on one set of vehicles and tested on another.
@@ -699,7 +699,17 @@ def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=N
     items, jobs = [], []
     for i in range(1, n_reads + 1):
         if rng.random() < unregistered_share:
-            m = _mint_plate(rng, used)
+            m = None
+            if rng.random() < near_miss_share:
+                # a near miss: an unregistered plate one or two edits from a registered
+                # one, which a matcher must not attribute just because it is close
+                for _ in range(20):
+                    cand, _k = _typo_plate(rng, rng.choice(plates), used)
+                    if cand and plate_text.is_valid(cand) and cand not in used:
+                        m = cand
+                        used.add(m)
+                        break
+            m = m or _mint_plate(rng, used)
             make, model, body, trims, _ = _pick_model(rng)
             fam, _ = _pick_colour(rng, body)
             v = {"make": make, "model": model, "body_type": body, "colour": fam}
