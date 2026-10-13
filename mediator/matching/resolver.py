@@ -25,7 +25,18 @@ from .scorer import BAND_ABSTAIN, BAND_AUTO, BAND_REVIEW, ConditionalLogit, deci
 
 READ_FEATURES = ["plate_ll", "lev_sim", "tfidf_cos", "jaccard2", "exact", "lookalike",
                  "colour_llr", "model_ev", "type_ev"]
-NONE_FEATURES = ["const", "best_plate_ll", "top_valid", "ocr_conf"]
+NONE_FEATURES = ["const", "best_plate_ll", "top_valid", "ocr_conf", "self_gap", "best_ctx",
+                 "self_support", "gap_x_support", "gap_x_conf"]
+
+# The none option needs to know how well the read explains *itself*. A
+# confident, grammar-valid read of a plate nobody registered is explained
+# best by "an unregistered vehicle with exactly this plate", and the gap
+# between that and the best registered vehicle grows with every edit the
+# registered plate would need. Measured on the rebuilt data, without this
+# feature two clear reads of an unregistered DL9P0859 were attributed to
+# DL96P0819, two unlikely edits away, carried by a linear extrapolation of
+# best_plate_ll alone.
+SELF_GAP_CAP = 20.0
 
 
 @dataclass
@@ -79,10 +90,12 @@ def _logsumexp(xs: Sequence[float]) -> float:
 class Resolver:
     def __init__(self, registry: Dict[str, Dict], channel: NoisyChannel,
                  colour_model: context.ColourModel, scorer: ConditionalLogit,
-                 index: Optional[PlateIndex] = None):
+                 index: Optional[PlateIndex] = None,
+                 vehicle_model: Optional[context.VehicleModel] = None):
         self.registry = dict(registry)
         self.channel = channel
         self.colour_model = colour_model
+        self.vehicle_model = vehicle_model
         self.scorer = scorer
         self.index = index if index is not None else PlateIndex(self.registry)
         self._parsed = {}
@@ -130,9 +143,14 @@ class Resolver:
                          for h in hyps))
         colour_llr = self.colour_model.log_likelihood(read.seen_colour, v.get("colour"))
         agree = context.model_agreement(seen_mm, self._vehicle_mm(plate))
-        model_ev = 0.0 if agree is None else agree - 0.4
         t_agree = context.type_agreement(read.seen_type, v.get("body_type"))
-        type_ev = 0.0 if t_agree is None else t_agree - 0.5
+        if self.vehicle_model is not None:
+            # learned likelihood ratios: how often the camera reports this for the same vehicle vs another
+            model_ev = self.vehicle_model.model_evidence(seen_mm, self._vehicle_mm(plate))
+            type_ev = self.vehicle_model.type_evidence(read.seen_type, v.get("body_type"))
+        else:
+            model_ev = 0.0 if agree is None else agree - 0.4
+            type_ev = 0.0 if t_agree is None else t_agree - 0.5
         f = np.array([plate_ll, lev, cos, jac, exact, look, colour_llr, model_ev, type_ev])
         best_h = min(costs, key=lambda hc: hc[1])[0]
         evidence = {
@@ -144,10 +162,23 @@ class Resolver:
         }
         return f, evidence
 
-    def none_features(self, hyps, best_ll: float, read: Read) -> np.ndarray:
+    def self_ll(self, hyps) -> Optional[float]:
+        """log P(read | the true plate is one of the valid readings itself)."""
+        terms = [math.log(max(h.weight, 1e-9)) - self.channel.cost(h.mark, h.mark)
+                 for h in hyps if plate_text.is_valid(h.mark)]
+        return _logsumexp(terms) if terms else None
+
+    def none_features(self, hyps, best_ll: float, read: Read, best_ctx: float = 0.0) -> np.ndarray:
         valid = float(bool(hyps) and plate_text.is_valid(hyps[0].mark))
         conf = float(read.read_score) if read.read_score is not None else 0.5
-        return np.array([1.0, best_ll, valid, conf])
+        own = self.self_ll(hyps)
+        gap = 0.0 if own is None else float(np.clip(own - best_ll, 0.0, SELF_GAP_CAP))
+        # how many independent looks at the image agree on the best valid reading:
+        # four passes all reading an unregistered plate is evidence the plate is real
+        n_passes = max(len({p for _, _, p in read.texts}), 1)
+        best_valid = next((h for h in hyps if plate_text.is_valid(h.mark)), None)
+        support = min(len(set(best_valid.passes)) / n_passes, 1.0) if best_valid else 0.0
+        return np.array([1.0, best_ll, valid, conf, gap, best_ctx, support, gap * support, gap * conf])
 
     # -- main entry ----------------------------------------------------------
     def candidates_for(self, read: Read):
@@ -171,8 +202,13 @@ class Resolver:
             rows.append(f)
             evidence[plate] = ev
         F = np.vstack(rows) if rows else np.zeros((0, len(READ_FEATURES)))
-        best_ll = float(F[:, 0].max()) if len(F) else -30.0
-        g = self.none_features(hyps, best_ll, read)
+        if len(F):
+            b = int(np.argmax(F[:, 0]))
+            best_ll = float(F[b, 0])
+            best_ctx = float(F[b, 6] + F[b, 7] + F[b, 8])      # colour, model and type evidence
+        else:
+            best_ll, best_ctx = -30.0, 0.0
+        g = self.none_features(hyps, best_ll, read, best_ctx)
         return hyps, plates, F, g, evidence, (cands, stats)
 
     def resolve(self, read: Read, top_n: int = 10) -> Dict:
@@ -234,7 +270,7 @@ def _model_text(seen_mm, true_mm, agree):
 
 RECORD_FEATURES = ["plate_ll", "lev_sim", "chassis_match", "chassis_known", "name_sim",
                    "name_known", "model_ev", "colour_ev"]
-RECORD_NONE = ["const", "best_plate_ll", "chassis_unmatched"]
+RECORD_NONE = ["const", "best_plate_ll", "chassis_unmatched", "self_gap"]
 
 
 @dataclass
@@ -261,7 +297,10 @@ class RecordResolver:
     def featurise(self, rec: AgencyRecord):
         plate = plate_text.normalise(rec.plate) or ""
         cands, stats = self.index.candidates([plate]) if plate else ({}, {})
-        cands = {p: set(c) for p, c in cands.items()}
+        # A data-entry slip is one or two keystrokes. The TF-IDF channel exists for
+        # heavily garbled OCR and brings in plates five edits away; for records it
+        # only offers the scorer a same-model vehicle with a hopeless plate.
+        cands = {p: set(c) for p, c in cands.items() if set(c) - {"tfidf"}}
         if rec.chassis and rec.chassis in self.by_chassis:
             cands.setdefault(self.by_chassis[rec.chassis], set()).add("chassis")
         rec_mm = context.parse_vehicle(rec.description) if rec.description else (None, None)
@@ -289,7 +328,9 @@ class RecordResolver:
         F = np.vstack(rows) if rows else np.zeros((0, len(RECORD_FEATURES)))
         best_ll = float(F[:, 0].max()) if len(F) else -30.0
         unmatched = float(bool(rec.chassis) and rec.chassis not in self.by_chassis)
-        g = np.array([1.0, best_ll, unmatched])
+        own = -self.channel.cost(plate, plate) if (plate and plate_text.is_valid(plate)) else None
+        gap = 0.0 if own is None else float(np.clip(own - best_ll, 0.0, SELF_GAP_CAP))
+        g = np.array([1.0, best_ll, unmatched, gap])
         return plates, F, g, evidence, cands
 
     def resolve(self, rec: AgencyRecord, top_n: int = 5) -> Dict:

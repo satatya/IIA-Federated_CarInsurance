@@ -24,8 +24,11 @@ import numpy as np
 BAND_AUTO, BAND_REVIEW, BAND_ABSTAIN = "AUTO", "REVIEW", "ABSTAIN"
 
 # What each outcome costs, in units of one human review. A wrong automatic
-# attribution (a fine or an alert sent to the wrong owner) is the expensive one.
-COSTS = {"wrong_auto": 20.0, "review": 1.0, "missed": 3.0}
+# attribution (a fine or an alert sent to the wrong owner, or a camera record
+# rewritten to the wrong plate) is the expensive one: fifty reviews' worth,
+# which puts the Bayes auto threshold at 1 - 1/50 = 0.98, the auto-merge band
+# of lecture p81. Missing a vehicle (abstaining on a registered one) costs three.
+COSTS = {"wrong_auto": 50.0, "review": 1.0, "missed": 3.0}
 
 
 def bayes_bands(costs=COSTS):
@@ -164,9 +167,11 @@ class ConditionalLogit:
         self.w, self.b = theta[:d], theta[d:]
         return self
 
-    def fit_temperature(self, examples):
+    def fit_temperature(self, examples, min_t: float = 0.05):
         best_t, best_nll = 1.0, float("inf")
         for t in np.exp(np.linspace(np.log(0.05), np.log(4.0), 60)):
+            if t < min_t:
+                continue
             self.temperature = t
             nll = -sum(math.log(max(self.probabilities(F, g)[tgt], 1e-12)) for F, g, tgt in examples)
             if nll < best_nll:
@@ -181,6 +186,15 @@ class ConditionalLogit:
             return {"tau_auto": self.tau_auto, "tau_none": self.tau_none}
         pt, pn, ok, nn = zip(*outcomes)
         res = tune_bands(pt, pn, ok, nn)
+        # A validation set holds few wrong automatic decisions, so its optimum is
+        # noisy exactly where errors are expensive. Never decide automatically
+        # below the threshold the costs themselves imply.
+        res["tau_auto_tuned"], res["tau_none_tuned"] = res["tau_auto"], res["tau_none"]
+        res["tau_auto"] = max(res["tau_auto"], round(res["bayes_tau_auto"], 4))
+        # Likewise for abstaining: the labelled captures hold far more unregistered
+        # vehicles (15%) than the roads do, so the tuned abstain band is too eager
+        # on real data. Abstain only when the costs themselves say so.
+        res["tau_none"] = max(res["tau_none"], round(res["bayes_tau_none"], 4))
         self.tau_auto, self.tau_none = res["tau_auto"], res["tau_none"]
         return res
 
