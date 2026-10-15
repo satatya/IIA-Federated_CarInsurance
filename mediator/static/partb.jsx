@@ -830,8 +830,18 @@ function AlgorithmPage() {
                         <div className="pb-sub" style={{ marginTop: 8 }}>{pr.deployed ? `Fitted on ${pr.deployed.train} captures, validated on ${pr.deployed.validation}. ` : ''}
                             {fm.l2 !== undefined ? `L2 ${fm.l2} chosen on validation likelihood; ` : ''}temperature {fm.temperature && fm.temperature.toFixed(2)}. The OCR's most frequent confusions, learned:
                             {' '}{(m.noisy_channel.top_confusions || []).slice(0, 8).map(x => `${x.true}→${x.read_as} ${pbPct(x.p)}`).join(', ')}</div>
+                        <div className="pb-sub" style={{ marginTop: 6 }}>Levenshtein, TF-IDF cosine and bigram Jaccard measure nearly the same thing, so their weights offset each other
+                            (one can be negative); only their combined effect means anything. What each group adds is measured by the ablations in table 2 (b, d, e, f).</div>
                     </div>
-                </div></div>
+                </div>
+                {(fin.wrong_autos || []).length > 0 && (
+                    <div style={{ padding: '0 14px 14px' }}>
+                        <div className="pb-sub" style={{ marginBottom: 6 }}><b>Every wrong automatic attribution of the final model</b> ({fin.wrong_autos.length} of {fin.n} test reads), and why it happened:</div>
+                        <table className="data-table"><thead><tr><th>Capture</th><th>Kind</th><th>True plate</th><th>OCR passes</th><th>Camera saw</th><th>Attributed to</th><th>P</th></tr></thead>
+                            <tbody>{fin.wrong_autos.map(w => (<tr key={w.capture}><td>{w.capture}</td><td>{w.kind.replace(/_/g, ' ')}</td><td className="mono">{w.true_plate}</td>
+                                <td className="mono">{w.passes.join(' · ')}</td><td>{w.seen.filter(x => x && x !== 'UNKNOWN').join(' ')}</td><td className="mono">{w.attributed_to}</td><td>{w.p}</td></tr>))}</tbody></table>
+                    </div>)}
+            </div>
 
             <div className="card" style={{ marginTop: 16 }}><div className="card-header">5. Agency records with a mistyped plate (record repair)</div>
                 <div className="card-body" style={{ padding: 0 }}><table className="data-table"><thead><tr><th>Records</th><th>Count</th><th>Fixed correctly</th><th>Fixed wrongly</th><th>Review</th><th>Left alone</th></tr></thead>
