@@ -156,19 +156,22 @@ def _recommend(issue: Dict) -> Optional[str]:
     ids = [o["id"] for o in opts]
     ev = issue.get("evidence") or {}
     p_none = ev.get("none_probability")
+    keep = "keep" if "keep" in ids else ids[-1]
+    plates = [(o["probability"], o["id"]) for o in opts
+              if o["id"].startswith("plate:") and o.get("probability") is not None]
+    best = max(plates) if plates else (0.0, None)
     if issue["source"] == "camera":
         if ids[0] == "clone":
             return "clone"                      # make and colour both contradict the register
-        scored = [(o["probability"], o["id"]) for o in opts if o.get("probability") is not None]
-        best = max(scored) if scored else (0.0, ids[0])
-        if p_none is not None and p_none > best[0] and "unregistered" not in ids and "unreadable" in ids:
-            return "unreadable"
-        return best[1]
+        # a vehicle only when it is more likely right than wrong; "not registered"
+        # only when that is; otherwise the record stays as the camera read it
+        if best[0] >= 0.5:
+            return best[1]
+        if (p_none or 0) >= 0.5:
+            return "unregistered" if "unregistered" in ids else ("unreadable" if "unreadable" in ids else keep)
+        return keep
     if issue["group"] == "plate":
-        plates = [(o["probability"], o["id"]) for o in opts if o.get("probability") is not None]
-        if plates and (p_none is None or max(plates)[0] > p_none):
-            return max(plates)[1]
-        return "keep" if "keep" in ids else ids[0]
+        return best[1] if best[0] >= 0.5 else keep
     if issue["group"] == "colour":
         p = (ev.get("posterior") or {}).get("posterior") if isinstance(ev.get("posterior"), dict) else ev.get("posterior")
         return "apply" if (p or 0) >= 0.5 and "apply" in ids else ("keep" if "keep" in ids else ids[0])
@@ -420,13 +423,24 @@ class CleansingEngine:
                 d["codes"].append("A9" if status in (CORRECTED, CONFIRMED) else "A1")
             if status in (JUNK, UNREGISTERED, CLONE):
                 d["codes"].append("A9")
+        elif band == BAND_ABSTAIN and rec in self.svc.registry and res["candidates"] \
+                and res["candidates"][0]["plate"] == rec:
+            # The plate was read exactly and it is registered, yet the vehicle seen is not
+            # the one registered (make, model or colour contradict it). Not an unregistered
+            # vehicle: a cloned plate, or the camera misjudged the vehicle. The clone test
+            # below decides between them, or a person does.
+            d["decision"], d["probability"] = REVIEW, res["best_probability"]
+            d["codes"].append("A3")
+            d["options"] = self._read_options(d)
         elif band == BAND_ABSTAIN:
             # No registered vehicle is the likely source. The recorded text stays as the
             # camera read it (only stray spaces and case are cleaned): rewriting it to a
             # grammar-repaired guess would put a plate nobody saw into the record.
             d["decision"], d["probability"] = AUTO, res["none_probability"]
             d["mark"] = rec or rec_raw
-            if rec and plate_text.is_valid(rec):
+            if (rec and plate_text.is_valid(rec)) or e["valid_hyp"]:
+                # a real plate, if one slightly misread ('UP25EUI6087': no series has an I),
+                # that no register holds: an unregistered vehicle on the road
                 d["want_status"], d["severity"] = UNREGISTERED, "finding"
             else:
                 d["want_status"] = JUNK

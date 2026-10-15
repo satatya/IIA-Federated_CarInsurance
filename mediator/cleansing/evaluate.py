@@ -238,6 +238,8 @@ def settle_reviews(engine, report, gt):
             choice = "apply" if injected else "keep"
         else:
             choice = "keep"
+        # would the option the UI highlights have been the right answer?
+        settled["recommended_right" if issue.get("recommended") == choice else "recommended_wrong"] += 1
         res = engine.review(issue["id"], choice, note="settled by the evaluation from ground truth")
         settled[f"{issue['code']}:{choice.split(':')[0]}:{'ok' if res.get('ok') else 'failed'}"] += 1
     return dict(settled)
@@ -265,10 +267,12 @@ def main(argv=None):
         rescan_seconds = round(time.time() - t1, 2)
         settled = Counter()
         current = rescan
-        for _ in range(3):                    # settling one review can raise another
-            if not current["summary"]["needs_review"]:
+        later = 0
+        for _ in range(3):                    # settling one review can raise another, or a fix
+            if not current["summary"]["needs_review"] and not current["summary"]["auto_fixable"]:
                 break
             settled.update(settle_reviews(engine, current, gt))
+            later += engine.apply()["applied"]
             current = engine.scan()
         final = current
         settled = dict(settled)
@@ -279,6 +283,7 @@ def main(argv=None):
             "applied": {"ok": applied["applied"], "failed": applied["failed"][:10]},
             "after_auto": second["summary"], "rescan_seconds_no_change": rescan_seconds,
             "reviews_settled": settled,
+            "applied_after_review": later,
             "final": final["summary"],
             "final_open": [{k: i[k] for k in ("code", "source", "key", "group", "decision", "explanation")}
                            for i in final["issues"] if i["severity"] == "anomaly"][:20],
