@@ -142,6 +142,41 @@ def _n(count: int, noun: str, plural: str = None) -> str:
     return f"{count} {noun if count == 1 else (plural or noun + 's')}"
 
 
+def _recommend(issue: Dict) -> Optional[str]:
+    """
+    The option a reviewer would most likely choose, which the UI highlights.
+
+    It is the most probable option where the options carry probabilities, and
+    otherwise the one that changes least: a review exists because the evidence
+    was not enough to change the record unseen.
+    """
+    opts = issue.get("options") or []
+    if not opts:
+        return None
+    ids = [o["id"] for o in opts]
+    ev = issue.get("evidence") or {}
+    p_none = ev.get("none_probability")
+    if issue["source"] == "camera":
+        if ids[0] == "clone":
+            return "clone"                      # make and colour both contradict the register
+        scored = [(o["probability"], o["id"]) for o in opts if o.get("probability") is not None]
+        best = max(scored) if scored else (0.0, ids[0])
+        if p_none is not None and p_none > best[0] and "unregistered" not in ids and "unreadable" in ids:
+            return "unreadable"
+        return best[1]
+    if issue["group"] == "plate":
+        plates = [(o["probability"], o["id"]) for o in opts if o.get("probability") is not None]
+        if plates and (p_none is None or max(plates)[0] > p_none):
+            return max(plates)[1]
+        return "keep" if "keep" in ids else ids[0]
+    if issue["group"] == "colour":
+        p = (ev.get("posterior") or {}).get("posterior") if isinstance(ev.get("posterior"), dict) else ev.get("posterior")
+        return "apply" if (p or 0) >= 0.5 and "apply" in ids else ("keep" if "keep" in ids else ids[0])
+    # a holder's name, a chassis or a label in review: true name variants score at or
+    # above AUTO_NAME, so below it the safer reading is a different holder
+    return "keep" if "keep" in ids else ids[0]
+
+
 # ======================================================================
 # The engine
 # ======================================================================
@@ -225,14 +260,23 @@ class CleansingEngine:
             decisions = self.audit.decisions()
             self.cache_stats = Counter()
             issues: List[Dict] = []
-            if "camera" in self.tables:
-                issues += self._camera(decisions)
-            if "rto" in self.tables:
-                issues += self._rto(decisions)
-            if "insurance" in self.tables:
-                issues += self._insurance(decisions)
-            if "police" in self.tables:
-                issues += self._police(decisions)
+            # A source that cannot be reached is not checked: its last copy may be stale, and
+            # a fix could not be written anyway. Without the register nothing is checked,
+            # because every check compares a record with it.
+            withheld = {}
+            if "rto" in self.unavailable:
+                withheld = {s: "the register (RTO) is unreachable, and every check compares a record with it"
+                            for s in AGENCIES if s in self.tables}
+            else:
+                if "camera" in self.tables and "camera" not in self.unavailable:
+                    issues += self._camera(decisions)
+                if "rto" in self.tables:
+                    issues += self._rto(decisions)
+                for s, detect in (("insurance", self._insurance), ("police", self._police)):
+                    if s in self.unavailable:
+                        withheld[s] = f"{s} is unreachable, so its records were not checked"
+                    elif s in self.tables:
+                        issues += detect(decisions)
 
             open_, acknowledged = [], []
             for i in issues:
@@ -253,6 +297,7 @@ class CleansingEngine:
                 "unavailable": dict(self.unavailable),
                 "records": {s: len(self.tables.get(s, [])) for s in AGENCIES},
                 "summary": {
+                    "withheld": withheld,
                     "open_anomalies": len(anomalies),
                     "open_findings": len(findings),
                     "acknowledged": len(acknowledged),
@@ -431,6 +476,13 @@ class CleansingEngine:
                 p = plate_text.normalise(d["mark"])
                 if p in self.svc.registry:
                     by_plate[p].append(d)
+            elif (d["decision"] == REVIEW and d["rec"] in self.svc.registry and d["res"]["candidates"]
+                  and d["res"]["candidates"][0]["plate"] == d["rec"]):
+                # The plate was read exactly and only the vehicle is in doubt: the
+                # sighting a cloned plate produces. It takes part in the clone test,
+                # or a clone's sightings would wait in review while the register's
+                # colour was "corrected" to the clone's.
+                by_plate[d["rec"]].append(d)
         for plate, ds in by_plate.items():
             v = self.svc.registry[plate]
             reg_mm = (v.get("make_canonical"), v.get("model_canonical"))
@@ -949,12 +1001,14 @@ class CleansingEngine:
     # ------------------------------------------------------------------
     def _issue(self, code, source, key, group, changes, decision, probability, explanation, evidence,
                options=None, op="update", severity="anomaly", fingerprint=None, codes=None) -> Dict:
-        return {"id": _iid(source, key, group), "code": code, "codes": codes or [code], "title": CODES[code],
-                "source": source, "table": self.gw.table(source), "key": key, "group": group, "op": op,
-                "changes": changes, "decision": decision,
-                "probability": None if probability is None else round(float(probability), 4),
-                "explanation": explanation, "evidence": evidence, "options": options or [],
-                "severity": severity, "fingerprint": fingerprint}
+        issue = {"id": _iid(source, key, group), "code": code, "codes": codes or [code], "title": CODES[code],
+                 "source": source, "table": self.gw.table(source), "key": key, "group": group, "op": op,
+                 "changes": changes, "decision": decision,
+                 "probability": None if probability is None else round(float(probability), 4),
+                 "explanation": explanation, "evidence": evidence, "options": options or [],
+                 "severity": severity, "fingerprint": fingerprint}
+        issue["recommended"] = _recommend(issue) if decision == REVIEW else None
+        return issue
 
     # ------------------------------------------------------------------
     # Applying, reviewing, undoing
