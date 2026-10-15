@@ -1,0 +1,173 @@
+{
+ "built": "2026-10-15 08:32",
+ "first_scan": {
+  "withheld": {},
+  "open_anomalies": 1007,
+  "open_findings": 121,
+  "acknowledged": 0,
+  "auto_fixable": 1064,
+  "needs_review": 27,
+  "by_code": {
+   "A1": 138,
+   "A5": 334,
+   "A2": 105,
+   "A3": 16,
+   "A7": 10,
+   "A8": 334,
+   "A4": 72,
+   "A6": 119
+  },
+  "by_source": {
+   "camera": 359,
+   "rto": 2,
+   "insurance": 756,
+   "police": 11
+  },
+  "by_decision": {
+   "AUTO": 1064,
+   "REVIEW": 27,
+   "FINDING": 37
+  }
+ },
+ "first_scan_seconds": 19.6,
+ "detection": {
+  "correct read": {
+   "records": 1789,
+   "untouched_ok": 1684,
+   "format_only_fix": 102,
+   "review_truth_offered": 3
+  },
+  "OCR misread": {
+   "records": 141,
+   "auto_correct": 119,
+   "review_truth_offered": 18,
+   "auto_wrong": 4
+  },
+  "junk read": {
+   "records": 20,
+   "auto_correct": 20
+  },
+  "unregistered vehicle sighting": {
+   "records": 81,
+   "auto_correct": 80,
+   "auto_wrong": 1
+  },
+  "cloned plate sighting": {
+   "records": 12,
+   "auto_correct": 10,
+   "review_truth_not_offered": 1,
+   "review_truth_offered": 1
+  },
+  "insurance: lowercase": {
+   "records": 236,
+   "auto_correct": 235,
+   "review": 1
+  },
+  "insurance: missing chassis": {
+   "records": 163,
+   "auto_correct": 163
+  },
+  "insurance: status label contradicting the dates (rule date_over_label)": {
+   "auto_fix": 107
+  },
+  "insurance: desc conflict": {
+   "records": 24,
+   "auto_correct": 23,
+   "missed": 1,
+   "not_applicable_unregistered_or_duplicate": 1
+  },
+  "insurance: inverted dates": {
+   "records": 12,
+   "auto_correct": 12
+  },
+  "insurance: name variant": {
+   "records": 148,
+   "auto_correct": 148,
+   "not_applicable_unregistered_or_duplicate": 6
+  },
+  "insurance: typo": {
+   "records": 26,
+   "auto_correct": 26
+  },
+  "insurance: duplicate": {
+   "records": 10,
+   "auto_correct": 10
+  },
+  "insurance: issue on a record with no injected anomaly": {
+   "plate": 1
+  },
+  "insurance: mistyped policy of an unregistered vehicle": {
+   "records": 1,
+   "left_alone": 1
+  },
+  "police: plate typo": {
+   "records": 7,
+   "auto_correct": 7
+  },
+  "RTO colour stale after a repaint": {
+   "records": 5,
+   "not_enough_sightings": 3,
+   "review_correct": 2
+  }
+ },
+ "applied": {
+  "ok": 1064,
+  "failed": []
+ },
+ "after_auto": {
+  "withheld": {},
+  "open_anomalies": 27,
+  "open_findings": 45,
+  "acknowledged": 0,
+  "auto_fixable": 0,
+  "needs_review": 27,
+  "by_code": {
+   "A1": 19,
+   "A3": 6,
+   "A4": 47
+  },
+  "by_source": {
+   "camera": 23,
+   "rto": 2,
+   "insurance": 43,
+   "police": 4
+  },
+  "by_decision": {
+   "REVIEW": 27,
+   "FINDING": 45
+  }
+ },
+ "rescan_seconds_no_change": 0.53,
+ "reviews_settled": {
+  "recommended_right": 23,
+  "A1:plate:ok": 18,
+  "A3:plate:ok": 3,
+  "recommended_wrong": 4,
+  "A1:keep:ok": 1,
+  "A3:clone:ok": 1,
+  "A3:apply:failed": 1,
+  "A3:apply:ok": 1,
+  "A4:keep:ok": 2
+ },
+ "applied_after_review": 2,
+ "final": {
+  "withheld": {},
+  "open_anomalies": 0,
+  "open_findings": 45,
+  "acknowledged": 2,
+  "auto_fixable": 0,
+  "needs_review": 0,
+  "by_code": {
+   "A4": 45
+  },
+  "by_source": {
+   "insurance": 41,
+   "police": 4
+  },
+  "by_decision": {
+   "FINDING": 45
+  }
+ },
+ "final_open": [],
+ "seconds": 46.7
+}

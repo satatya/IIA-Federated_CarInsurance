@@ -1,0 +1,1990 @@
+{
+ "built": "2026-10-15 08:23",
+ "limit": null,
+ "protocol": {
+  "folds": 5,
+  "split": "by vehicle",
+  "rounds": [
+   {
+    "fold": 0,
+    "train": 2491,
+    "val": 709,
+    "test": 800,
+    "seconds": 213.6,
+    "final_l2": 0.001,
+    "final_temperature": 0.625,
+    "final_bands": {
+     "tau_auto": 0.98,
+     "tau_none": 0.6667
+    },
+    "names": {
+     "f": "Conditional logit, context + multi-pass OCR (final)",
+     "e": "Conditional logit, context, single OCR pass",
+     "d": "Conditional logit, string features only (no context)",
+     "b": "Learned noisy channel alone (softmax + threshold)",
+     "a": "Best single measure + two thresholds (Levenshtein)",
+     "c": "Fellegi-Sunter (binned m/u weights, two thresholds)",
+     "g": "Gradient-boosted trees + isotonic calibration (pairwise)"
+    },
+    "probabilistic": {
+     "f": true,
+     "e": true,
+     "d": true,
+     "b": true,
+     "a": true,
+     "c": false,
+     "g": true
+    },
+    "info": {
+     "f": {},
+     "e": {},
+     "d": {},
+     "b": {},
+     "a": {
+      "measure": "Levenshtein",
+      "threshold_auto": 0.9764,
+      "threshold_abstain": 0.7964
+     },
+     "c": {
+      "threshold_link": 25.605,
+      "threshold_nonlink": 5.045
+     },
+     "g": {
+      "threshold_auto": 0.7333,
+      "threshold_abstain": 0.6667
+     }
+    },
+    "cost": {
+     "f": 0.0963,
+     "e": 0.035,
+     "d": 0.1237,
+     "b": 0.145,
+     "a": 0.165,
+     "c": 0.095,
+     "g": 0.2662
+    }
+   },
+   {
+    "fold": 1,
+    "train": 2515,
+    "val": 776,
+    "test": 709,
+    "seconds": 215.0,
+    "final_l2": 1e-05,
+    "final_temperature": 1.132,
+    "final_bands": {
+     "tau_auto": 0.98,
+     "tau_none": 0.67
+    },
+    "names": {
+     "f": "Conditional logit, context + multi-pass OCR (final)",
+     "e": "Conditional logit, context, single OCR pass",
+     "d": "Conditional logit, string features only (no context)",
+     "b": "Learned noisy channel alone (softmax + threshold)",
+     "a": "Best single measure + two thresholds (Levenshtein)",
+     "c": "Fellegi-Sunter (binned m/u weights, two thresholds)",
+     "g": "Gradient-boosted trees + isotonic calibration (pairwise)"
+    },
+    "probabilistic": {
+     "f": true,
+     "e": true,
+     "d": true,
+     "b": true,
+     "a": true,
+     "c": false,
+     "g": true
+    },
+    "info": {
+     "f": {},
+     "e": {},
+     "d": {},
+     "b": {},
+     "a": {
+      "measure": "Levenshtein",
+      "threshold_auto": 1.0,
+      "threshold_abstain": 0.8889
+     },
+     "c": {
+      "threshold_link": 23.799,
+      "threshold_nonlink": 4.952
+     },
+     "g": {
+      "threshold_auto": 1.0,
+      "threshold_abstain": 0.248
+     }
+    },
+    "cost": {
+     "f": 0.0451,
+     "e": 0.0733,
+     "d": 0.1537,
+     "b": 0.1664,
+     "a": 0.1735,
+     "c": 0.086,
+     "g": 0.0719
+    }
+   },
+   {
+    "fold": 2,
+    "train": 2395,
+    "val": 829,
+    "test": 776,
+    "seconds": 191.6,
+    "final_l2": 1e-05,
+    "final_temperature": 1.132,
+    "final_bands": {
+     "tau_auto": 0.98,
+     "tau_none": 0.83
+    },
+    "names": {
+     "f": "Conditional logit, context + multi-pass OCR (final)",
+     "e": "Conditional logit, context, single OCR pass",
+     "d": "Conditional logit, string features only (no context)",
+     "b": "Learned noisy channel alone (softmax + threshold)",
+     "a": "Best single measure + two thresholds (Jaccard (2-grams))",
+     "c": "Fellegi-Sunter (binned m/u weights, two thresholds)",
+     "g": "Gradient-boosted trees + isotonic calibration (pairwise)"
+    },
+    "probabilistic": {
+     "f": true,
+     "e": true,
+     "d": true,
+     "b": true,
+     "a": true,
+     "c": false,
+     "g": true
+    },
+    "info": {
+     "f": {},
+     "e": {},
+     "d": {},
+     "b": {},
+     "a": {
+      "measure": "Jaccard (2-grams)",
+      "threshold_auto": 1.0,
+      "threshold_abstain": 0.5833
+     },
+     "c": {
+      "threshold_link": 27.321,
+      "threshold_nonlink": 3.033
+     },
+     "g": {
+      "threshold_auto": 0.7429,
+      "threshold_abstain": 0.1913
+     }
+    },
+    "cost": {
+     "f": 0.1289,
+     "e": 0.1366,
+     "d": 0.1624,
+     "b": 0.3144,
+     "a": 0.2539,
+     "c": 0.1031,
+     "g": 0.0979
+    }
+   },
+   {
+    "fold": 3,
+    "train": 2285,
+    "val": 886,
+    "test": 829,
+    "seconds": 192.5,
+    "final_l2": 1e-05,
+    "final_temperature": 0.781,
+    "final_bands": {
+     "tau_auto": 0.98,
+     "tau_none": 0.74
+    },
+    "names": {
+     "f": "Conditional logit, context + multi-pass OCR (final)",
+     "e": "Conditional logit, context, single OCR pass",
+     "d": "Conditional logit, string features only (no context)",
+     "b": "Learned noisy channel alone (softmax + threshold)",
+     "a": "Best single measure + two thresholds (Ratcliff-Obershelp)",
+     "c": "Fellegi-Sunter (binned m/u weights, two thresholds)",
+     "g": "Gradient-boosted trees + isotonic calibration (pairwise)"
+    },
+    "probabilistic": {
+     "f": true,
+     "e": true,
+     "d": true,
+     "b": true,
+     "a": true,
+     "c": false,
+     "g": true
+    },
+    "info": {
+     "f": {},
+     "e": {},
+     "d": {},
+     "b": {},
+     "a": {
+      "measure": "Ratcliff-Obershelp",
+      "threshold_auto": 0.9505,
+      "threshold_abstain": 0.8
+     },
+     "c": {
+      "threshold_link": 25.208,
+      "threshold_nonlink": 5.06
+     },
+     "g": {
+      "threshold_auto": 1.0,
+      "threshold_abstain": 0.3571
+     }
+    },
+    "cost": {
+     "f": 0.0953,
+     "e": 0.1146,
+     "d": 0.1556,
+     "b": 0.2147,
+     "a": 0.5283,
+     "c": 0.0953,
+     "g": 0.0555
+    }
+   },
+   {
+    "fold": 4,
+    "train": 2314,
+    "val": 800,
+    "test": 886,
+    "seconds": 131.2,
+    "final_l2": 1e-05,
+    "final_temperature": 0.906,
+    "final_bands": {
+     "tau_auto": 0.98,
+     "tau_none": 0.67
+    },
+    "names": {
+     "f": "Conditional logit, context + multi-pass OCR (final)",
+     "e": "Conditional logit, context, single OCR pass",
+     "d": "Conditional logit, string features only (no context)",
+     "b": "Learned noisy channel alone (softmax + threshold)",
+     "a": "Best single measure + two thresholds (Levenshtein)",
+     "c": "Fellegi-Sunter (binned m/u weights, two thresholds)",
+     "g": "Gradient-boosted trees + isotonic calibration (pairwise)"
+    },
+    "probabilistic": {
+     "f": true,
+     "e": true,
+     "d": true,
+     "b": true,
+     "a": true,
+     "c": false,
+     "g": true
+    },
+    "info": {
+     "f": {},
+     "e": {},
+     "d": {},
+     "b": {},
+     "a": {
+      "measure": "Levenshtein",
+      "threshold_auto": 1.0,
+      "threshold_abstain": 0.8102
+     },
+     "c": {
+      "threshold_link": 21.661,
+      "threshold_nonlink": 3.979
+     },
+     "g": {
+      "threshold_auto": 1.0,
+      "threshold_abstain": 0.3333
+     }
+    },
+    "cost": {
+     "f": 0.0158,
+     "e": 0.0418,
+     "d": 0.0474,
+     "b": 0.1783,
+     "a": 0.1524,
+     "c": 0.0779,
+     "g": 0.0418
+    }
+   }
+  ],
+  "deployed": {
+   "train": 3200,
+   "validation": 800
+  }
+ },
+ "costs": {
+  "wrong_auto": 50.0,
+  "review": 1.0,
+  "missed": 3.0
+ },
+ "data": {
+  "registry": 960,
+  "captures": 4000,
+  "folds": [
+   800,
+   709,
+   776,
+   829,
+   886
+  ],
+  "by_kind": {
+   "fleet_neighbour": 118,
+   "junk": 117,
+   "near_miss": 218,
+   "registered": 3183,
+   "unregistered": 364
+  },
+  "registered": 3183,
+  "unregistered": 817,
+  "misread_share": 0.1206,
+  "by_quality": {
+   "good": {
+    "captures": 804,
+    "ocr_exact": 0.9988
+   },
+   "bad": {
+    "captures": 653,
+    "ocr_exact": 0.5636
+   },
+   "poor": {
+    "captures": 952,
+    "ocr_exact": 0.8992
+   },
+   "fair": {
+    "captures": 774,
+    "ocr_exact": 0.9974
+   }
+  }
+ },
+ "vehicle_model": {
+  "alpha": 1.0,
+  "model_llr": {
+   "same model": 3.4223950630843967,
+   "sibling model": 1.29507399498408,
+   "same make": -0.9967677210554577,
+   "different vehicle": -3.4316550075892716,
+   "no evidence": 0.0
+  },
+  "type_llr": {
+   "agrees": 1.5035238734010585,
+   "differs": -7.523854964311996,
+   "no evidence": 0.0
+  },
+  "trained_on": 2570
+ },
+ "noisy_channel": {
+  "trained_on": 12480,
+  "top_confusions": [
+   {
+    "true": "J",
+    "read_as": "I",
+    "p": 0.1152
+   },
+   {
+    "true": "I",
+    "read_as": "H",
+    "p": 0.0959
+   },
+   {
+    "true": "Q",
+    "read_as": "O",
+    "p": 0.0769
+   },
+   {
+    "true": "J",
+    "read_as": "(dropped)",
+    "p": 0.0611
+   },
+   {
+    "true": "V",
+    "read_as": "(dropped)",
+    "p": 0.0372
+   },
+   {
+    "true": "S",
+    "read_as": "5",
+    "p": 0.0351
+   },
+   {
+    "true": "V",
+    "read_as": "W",
+    "p": 0.0336
+   },
+   {
+    "true": "B",
+    "read_as": "E",
+    "p": 0.022
+   },
+   {
+    "true": "X",
+    "read_as": "(dropped)",
+    "p": 0.0213
+   },
+   {
+    "true": "O",
+    "read_as": "A",
+    "p": 0.0175
+   },
+   {
+    "true": "O",
+    "read_as": "B",
+    "p": 0.0175
+   },
+   {
+    "true": "O",
+    "read_as": "C",
+    "p": 0.0175
+   }
+  ],
+  "typing_trained_on": 480,
+  "typing_top": [
+   {
+    "true": "U",
+    "read_as": "(dropped)",
+    "p": 0.0753
+   },
+   {
+    "true": "D",
+    "read_as": "(dropped)",
+    "p": 0.0746
+   },
+   {
+    "true": "Z",
+    "read_as": "(dropped)",
+    "p": 0.0629
+   },
+   {
+    "true": "V",
+    "read_as": "(dropped)",
+    "p": 0.0596
+   },
+   {
+    "true": "T",
+    "read_as": "(dropped)",
+    "p": 0.0519
+   },
+   {
+    "true": "N",
+    "read_as": "(dropped)",
+    "p": 0.049
+   },
+   {
+    "true": "P",
+    "read_as": "(dropped)",
+    "p": 0.0447
+   },
+   {
+    "true": "L",
+    "read_as": "(dropped)",
+    "p": 0.0445
+   }
+  ]
+ },
+ "measure_bakeoff": {
+  "Levenshtein": {
+   "misread": {
+    "top1": 0.9818,
+    "top5": 1.0,
+    "mrr": 0.9909,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9136,
+    "top5": 1.0,
+    "mrr": 0.9568,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Damerau (OSA)": {
+   "misread": {
+    "top1": 0.9818,
+    "top5": 1.0,
+    "mrr": 0.9909,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9136,
+    "top5": 1.0,
+    "mrr": 0.9568,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Jaro": {
+   "misread": {
+    "top1": 0.9792,
+    "top5": 1.0,
+    "mrr": 0.9896,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9136,
+    "top5": 1.0,
+    "mrr": 0.9568,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Jaro-Winkler": {
+   "misread": {
+    "top1": 0.9792,
+    "top5": 1.0,
+    "mrr": 0.9896,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9136,
+    "top5": 1.0,
+    "mrr": 0.9568,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Jaccard (2-grams)": {
+   "misread": {
+    "top1": 0.9792,
+    "top5": 1.0,
+    "mrr": 0.9896,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9136,
+    "top5": 1.0,
+    "mrr": 0.9568,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Ratcliff-Obershelp": {
+   "misread": {
+    "top1": 0.9818,
+    "top5": 1.0,
+    "mrr": 0.9909,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9136,
+    "top5": 1.0,
+    "mrr": 0.9568,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Soundex (equal code)": {
+   "misread": {
+    "top1": 0.0365,
+    "top5": 0.151,
+    "mrr": 0.1033,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.0,
+    "top5": 0.0741,
+    "mrr": 0.0533,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 0.045,
+    "top5": 0.28,
+    "mrr": 0.1707,
+    "n": 200
+   }
+  },
+  "TF-IDF cosine (2-grams)": {
+   "misread": {
+    "top1": 0.9844,
+    "top5": 1.0,
+    "mrr": 0.9915,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9259,
+    "top5": 1.0,
+    "mrr": 0.9599,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  },
+  "Learned noisy channel": {
+   "misread": {
+    "top1": 0.9948,
+    "top5": 1.0,
+    "mrr": 0.9974,
+    "n": 384
+   },
+   "twin_misread": {
+    "top1": 0.9753,
+    "top5": 1.0,
+    "mrr": 0.9877,
+    "n": 81
+   },
+   "correct_sample": {
+    "top1": 1.0,
+    "top5": 1.0,
+    "mrr": 1.0,
+    "n": 200
+   }
+  }
+ },
+ "candidate_generation": {
+  "multi_pass": {
+   "reads": 3183,
+   "pair_completeness": 1.0,
+   "missed": 0,
+   "avg_candidates": 23.9,
+   "max_candidates": 76,
+   "reduction_ratio": 0.9751,
+   "true_vehicle_found_by_channel": {
+    "exact": 0.9318,
+    "lookalike": 0.9318,
+    "qgram": 1.0,
+    "tfidf": 1.0
+   },
+   "pair_completeness_by_quality": {
+    "bad": 1.0,
+    "fair": 1.0,
+    "good": 1.0,
+    "poor": 1.0
+   }
+  },
+  "single_pass": {
+   "reads": 3183,
+   "pair_completeness": 1.0,
+   "missed": 0,
+   "avg_candidates": 21.6,
+   "max_candidates": 49,
+   "reduction_ratio": 0.9775,
+   "true_vehicle_found_by_channel": {
+    "exact": 0.8944,
+    "lookalike": 0.8948,
+    "qgram": 1.0,
+    "tfidf": 1.0
+   },
+   "pair_completeness_by_quality": {
+    "bad": 1.0,
+    "fair": 1.0,
+    "good": 1.0,
+    "poor": 1.0
+   }
+  }
+ },
+ "stress": {
+  "occluded_twin": {
+   "what": "the character that separates two registered near-twin plates is unreadable",
+   "cases": 656,
+   "models": {
+    "a": {
+     "top1": 0.0,
+     "wrong_auto": 0,
+     "review_share": 1.0,
+     "n": 656
+    },
+    "b": {
+     "top1": 0.4299,
+     "wrong_auto": 0,
+     "review_share": 1.0,
+     "n": 656
+    },
+    "c": {
+     "top1": 0.9741,
+     "wrong_auto": 0,
+     "review_share": 0.9329,
+     "n": 656
+    },
+    "d": {
+     "top1": 0.439,
+     "wrong_auto": 0,
+     "review_share": 1.0,
+     "n": 656
+    },
+    "e": {
+     "top1": 0.9939,
+     "wrong_auto": 0,
+     "review_share": 0.7134,
+     "n": 656
+    },
+    "f": {
+     "top1": 0.9909,
+     "wrong_auto": 0,
+     "review_share": 0.6128,
+     "n": 656
+    },
+    "g": {
+     "top1": 0.9832,
+     "wrong_auto": 1,
+     "review_share": 0.4299,
+     "n": 656
+    }
+   }
+  },
+  "heavy_noise": {
+   "what": "two extra OCR-style errors added to every registered read",
+   "cases": 3183,
+   "models": {
+    "a": {
+     "top1": 0.9453,
+     "wrong_auto": 0,
+     "review_share": 0.3211,
+     "n": 3183
+    },
+    "b": {
+     "top1": 0.9802,
+     "wrong_auto": 0,
+     "review_share": 0.251,
+     "n": 3183
+    },
+    "c": {
+     "top1": 0.9881,
+     "wrong_auto": 0,
+     "review_share": 0.7462,
+     "n": 3183
+    },
+    "d": {
+     "top1": 0.9808,
+     "wrong_auto": 0,
+     "review_share": 0.5765,
+     "n": 3183
+    },
+    "e": {
+     "top1": 0.9956,
+     "wrong_auto": 0,
+     "review_share": 0.2664,
+     "n": 3183
+    },
+    "f": {
+     "top1": 0.9918,
+     "wrong_auto": 0,
+     "review_share": 0.2834,
+     "n": 3183
+    },
+    "g": {
+     "top1": 0.8011,
+     "wrong_auto": 0,
+     "review_share": 0.3563,
+     "n": 3183
+    }
+   }
+  }
+ },
+ "typed_queries": {
+  "OCR channel": {
+   "n": 200,
+   "top1": 1.0,
+   "top5": 1.0
+  },
+  "Typing channel": {
+   "n": 200,
+   "top1": 1.0,
+   "top5": 1.0
+  },
+  "Mixture (used for typed search)": {
+   "n": 200,
+   "top1": 1.0,
+   "top5": 1.0
+  }
+ },
+ "combinations": {
+  "a": {
+   "name": "Best single measure + two thresholds (Jaccard (2-grams), Levenshtein, Ratcliff-Obershelp)",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 0.9978,
+   "top1_misread": 0.9818,
+   "top1_twin": 0.9893,
+   "unregistered_not_attributed": 0.9914,
+   "unregistered_abstained": 0.7246,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 1.0,
+    "junk": 1.0,
+    "near_miss": 0.9679,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.4661,
+    "junk": 1.0,
+    "near_miss": 0.2615,
+    "unregistered": 0.9973
+   },
+   "auto_share": 0.7023,
+   "review_share": 0.1403,
+   "abstain_share": 0.1575,
+   "auto_precision": 0.9975,
+   "wrong_auto": 7,
+   "missed": 38,
+   "expected_cost_per_read": 0.2562,
+   "ece": 0.1045,
+   "cost_by_fold": [
+    0.165,
+    0.1735,
+    0.2539,
+    0.5283,
+    0.1524
+   ],
+   "cost_sd": 0.1414,
+   "versus_final": {
+    "mean": 0.1807,
+    "lo": 0.1221,
+    "hi": 0.2459,
+    "vehicles": 1603
+   },
+   "wrong_autos": [
+    {
+     "capture": 1768,
+     "kind": "near_miss",
+     "true_plate": "WB26SJJ3328",
+     "recorded": "WB26SJ3328",
+     "attributed_to": "WB26SJ3328",
+     "p": 1.0,
+     "passes": [
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328"
+     ],
+     "seen": [
+      "BLUE",
+      "Mahindra",
+      "XUV700"
+     ]
+    },
+    {
+     "capture": 635,
+     "kind": "near_miss",
+     "true_plate": "DL4LGM4569",
+     "recorded": "DL4LGM4569",
+     "attributed_to": "DL24LGM4569",
+     "p": 0.9524,
+     "passes": [
+      "DL4LGM4569",
+      "DL4LGM-4569",
+      "DL 4 LGM-4569",
+      " DL 4 LGmM 4569"
+     ],
+     "seen": [
+      "BROWN",
+      "Maruti Suzuki",
+      "Baleno"
+     ]
+    },
+    {
+     "capture": 693,
+     "kind": "near_miss",
+     "true_plate": "UP49DY8243",
+     "recorded": "UP49DY8243",
+     "attributed_to": "UP49DJY8243",
+     "p": 0.9524,
+     "passes": [
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP 49 DY 8243"
+     ],
+     "seen": [
+      "SILVER",
+      "Maruti Suzuki",
+      "Brezza"
+     ]
+    },
+    {
+     "capture": 744,
+     "kind": "near_miss",
+     "true_plate": "GJ3HBV8554",
+     "recorded": "GJ3HBV8554",
+     "attributed_to": "GJ36HBV8554",
+     "p": 0.9524,
+     "passes": [
+      "GJ3HBV 8554",
+      "GJ 3 HBV 8554",
+      "GJ 3 HBV 8554",
+      "GJ 3 HBV 8554"
+     ],
+     "seen": [
+      "WHITE",
+      "Hyundai",
+      "Grand i10 Nios"
+     ]
+    },
+    {
+     "capture": 871,
+     "kind": "near_miss",
+     "true_plate": "DL4XVR8898",
+     "recorded": "DL4XVR8898",
+     "attributed_to": "DL74XVR8898",
+     "p": 0.9524,
+     "passes": [
+      "DL4XVR 8898",
+      "DL4XVR 8898",
+      "DL4XVR 8898",
+      "dl 4 xvr 8898"
+     ],
+     "seen": [
+      "SILVER",
+      "Mahindra",
+      "Scorpio-N"
+     ]
+    },
+    {
+     "capture": 1250,
+     "kind": "near_miss",
+     "true_plate": "DL95RRZ7400",
+     "recorded": "DL95RRZ7400",
+     "attributed_to": "DL95RZ7400",
+     "p": 0.9524,
+     "passes": [
+      "DL95RRZ7400",
+      "DL.95 RRZ 7400",
+      "DL.95 RRZ 7400",
+      "DL,95 RRZ 7400"
+     ],
+     "seen": [
+      "RED",
+      "Honda",
+      "Shine"
+     ]
+    },
+    {
+     "capture": 3204,
+     "kind": "near_miss",
+     "true_plate": "HR91ELL5947",
+     "recorded": "HR91ELL5947",
+     "attributed_to": "HR91EL5947",
+     "p": 0.9524,
+     "passes": [
+      "HR 91 ELL5947",
+      "HR 91 ELL 5947",
+      "HR 91 ELL 5947",
+      "HR 91 ELL 5947"
+     ],
+     "seen": [
+      "WHITE",
+      "Maruti Suzuki",
+      "WagonR"
+     ]
+    }
+   ]
+  },
+  "b": {
+   "name": "Learned noisy channel alone (softmax + threshold)",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 0.9994,
+   "top1_misread": 0.9948,
+   "top1_twin": 0.997,
+   "unregistered_not_attributed": 0.9976,
+   "unregistered_abstained": 0.8127,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 1.0,
+    "junk": 1.0,
+    "near_miss": 0.9908,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.6186,
+    "junk": 1.0,
+    "near_miss": 0.5046,
+    "unregistered": 1.0
+   },
+   "auto_share": 0.67,
+   "review_share": 0.1568,
+   "abstain_share": 0.1732,
+   "auto_precision": 0.9993,
+   "wrong_auto": 2,
+   "missed": 29,
+   "expected_cost_per_read": 0.2035,
+   "ece": 0.0135,
+   "cost_by_fold": [
+    0.145,
+    0.1664,
+    0.3144,
+    0.2147,
+    0.1783
+   ],
+   "cost_sd": 0.0598,
+   "versus_final": {
+    "mean": 0.128,
+    "lo": 0.0929,
+    "hi": 0.1582,
+    "vehicles": 1603
+   },
+   "wrong_autos": [
+    {
+     "capture": 1768,
+     "kind": "near_miss",
+     "true_plate": "WB26SJJ3328",
+     "recorded": "WB26SJ3328",
+     "attributed_to": "WB26SJ3328",
+     "p": 0.9931,
+     "passes": [
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328"
+     ],
+     "seen": [
+      "BLUE",
+      "Mahindra",
+      "XUV700"
+     ]
+    },
+    {
+     "capture": 693,
+     "kind": "near_miss",
+     "true_plate": "UP49DY8243",
+     "recorded": "UP49DY8243",
+     "attributed_to": "UP49DJY8243",
+     "p": 0.9894,
+     "passes": [
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP 49 DY 8243"
+     ],
+     "seen": [
+      "SILVER",
+      "Maruti Suzuki",
+      "Brezza"
+     ]
+    }
+   ]
+  },
+  "c": {
+   "name": "Fellegi-Sunter (binned m/u weights, two thresholds)",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 0.9997,
+   "top1_misread": 0.9974,
+   "top1_twin": 1.0,
+   "unregistered_not_attributed": 1.0,
+   "unregistered_abstained": 0.8678,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 1.0,
+    "junk": 1.0,
+    "near_miss": 1.0,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.2627,
+    "junk": 1.0,
+    "near_miss": 0.9358,
+    "unregistered": 0.9808
+   },
+   "auto_share": 0.739,
+   "review_share": 0.08,
+   "abstain_share": 0.181,
+   "auto_precision": 1.0,
+   "wrong_auto": 0,
+   "missed": 15,
+   "expected_cost_per_read": 0.0912,
+   "ece": null,
+   "cost_by_fold": [
+    0.095,
+    0.086,
+    0.1031,
+    0.0953,
+    0.0779
+   ],
+   "cost_sd": 0.0087,
+   "versus_final": {
+    "mean": 0.0158,
+    "lo": -0.0328,
+    "hi": 0.0538,
+    "vehicles": 1603
+   },
+   "wrong_autos": []
+  },
+  "d": {
+   "name": "Conditional logit, string features only (no context)",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 1.0,
+   "top1_misread": 1.0,
+   "top1_twin": 1.0,
+   "unregistered_not_attributed": 0.9951,
+   "unregistered_abstained": 0.9168,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 1.0,
+    "junk": 1.0,
+    "near_miss": 0.9817,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.9153,
+    "junk": 1.0,
+    "near_miss": 0.7339,
+    "unregistered": 1.0
+   },
+   "auto_share": 0.7485,
+   "review_share": 0.0583,
+   "abstain_share": 0.1933,
+   "auto_precision": 0.9987,
+   "wrong_auto": 4,
+   "missed": 24,
+   "expected_cost_per_read": 0.1263,
+   "ece": 0.0062,
+   "cost_by_fold": [
+    0.1237,
+    0.1537,
+    0.1624,
+    0.1556,
+    0.0474
+   ],
+   "cost_sd": 0.0427,
+   "versus_final": {
+    "mean": 0.0508,
+    "lo": 0.0113,
+    "hi": 0.0963,
+    "vehicles": 1603
+   },
+   "wrong_autos": [
+    {
+     "capture": 1998,
+     "kind": "near_miss",
+     "true_plate": "HR8VV3360",
+     "recorded": "HR8W3360",
+     "attributed_to": "HR8V3360",
+     "p": 0.9998,
+     "passes": [
+      "HR8W3360",
+      "HR8WV3360",
+      "HR 8VV 3360",
+      "Hr 8 v 3360"
+     ],
+     "seen": [
+      "WHITE",
+      "Mahindra",
+      "Scorpio-N"
+     ]
+    },
+    {
+     "capture": 3786,
+     "kind": "near_miss",
+     "true_plate": "UP1KVV4716",
+     "recorded": "UP1KW4716",
+     "attributed_to": "UP1KV4716",
+     "p": 0.9898,
+     "passes": [
+      "UP1KW4716",
+      "up 1 kW 4716",
+      "ub 1 kw 4716",
+      "up 1 kyv 4716"
+     ],
+     "seen": [
+      "GREY",
+      "Honda",
+      "City"
+     ]
+    },
+    {
+     "capture": 1768,
+     "kind": "near_miss",
+     "true_plate": "WB26SJJ3328",
+     "recorded": "WB26SJ3328",
+     "attributed_to": "WB26SJ3328",
+     "p": 0.9988,
+     "passes": [
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328"
+     ],
+     "seen": [
+      "BLUE",
+      "Mahindra",
+      "XUV700"
+     ]
+    },
+    {
+     "capture": 203,
+     "kind": "near_miss",
+     "true_plate": "HR9HHE2749",
+     "recorded": "HR9HHE2749",
+     "attributed_to": "HR9HE2749",
+     "p": 0.9948,
+     "passes": [
+      "HR 9 HHE 2749",
+      "HR 9 HHE 2749",
+      "HR 9 HHE 2749",
+      "HR 9 HE 2749"
+     ],
+     "seen": [
+      "WHITE",
+      "Toyota",
+      "Fortuner"
+     ]
+    }
+   ]
+  },
+  "e": {
+   "name": "Conditional logit, context, single OCR pass",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 0.9997,
+   "top1_misread": 0.9974,
+   "top1_twin": 1.0,
+   "unregistered_not_attributed": 0.9976,
+   "unregistered_abstained": 0.9584,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 1.0,
+    "junk": 1.0,
+    "near_miss": 0.9908,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.7881,
+    "junk": 1.0,
+    "near_miss": 0.9587,
+    "unregistered": 1.0
+   },
+   "auto_share": 0.7558,
+   "review_share": 0.0455,
+   "abstain_share": 0.1988,
+   "auto_precision": 0.9993,
+   "wrong_auto": 2,
+   "missed": 12,
+   "expected_cost_per_read": 0.0795,
+   "ece": 0.0041,
+   "cost_by_fold": [
+    0.035,
+    0.0733,
+    0.1366,
+    0.1146,
+    0.0418
+   ],
+   "cost_sd": 0.0398,
+   "versus_final": {
+    "mean": 0.004,
+    "lo": -0.0258,
+    "hi": 0.0226,
+    "vehicles": 1603
+   },
+   "wrong_autos": [
+    {
+     "capture": 1768,
+     "kind": "near_miss",
+     "true_plate": "WB26SJJ3328",
+     "recorded": "WB26SJ3328",
+     "attributed_to": "WB26SJ3328",
+     "p": 1.0,
+     "passes": [
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328"
+     ],
+     "seen": [
+      "BLUE",
+      "Mahindra",
+      "XUV700"
+     ]
+    },
+    {
+     "capture": 693,
+     "kind": "near_miss",
+     "true_plate": "UP49DY8243",
+     "recorded": "UP49DY8243",
+     "attributed_to": "UP49DJY8243",
+     "p": 0.9968,
+     "passes": [
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP 49 DY 8243"
+     ],
+     "seen": [
+      "SILVER",
+      "Maruti Suzuki",
+      "Brezza"
+     ]
+    }
+   ]
+  },
+  "f": {
+   "name": "Conditional logit, context + multi-pass OCR (final)",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 1.0,
+   "top1_misread": 1.0,
+   "top1_twin": 1.0,
+   "unregistered_not_attributed": 0.9963,
+   "unregistered_abstained": 0.9682,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 1.0,
+    "junk": 1.0,
+    "near_miss": 0.9862,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.8559,
+    "junk": 1.0,
+    "near_miss": 0.9587,
+    "unregistered": 1.0
+   },
+   "auto_share": 0.7692,
+   "review_share": 0.0305,
+   "abstain_share": 0.2003,
+   "auto_precision": 0.999,
+   "wrong_auto": 3,
+   "missed": 10,
+   "expected_cost_per_read": 0.0755,
+   "ece": 0.0042,
+   "cost_by_fold": [
+    0.0963,
+    0.0451,
+    0.1289,
+    0.0953,
+    0.0158
+   ],
+   "cost_sd": 0.0404,
+   "versus_final": null,
+   "wrong_autos": [
+    {
+     "capture": 1998,
+     "kind": "near_miss",
+     "true_plate": "HR8VV3360",
+     "recorded": "HR8W3360",
+     "attributed_to": "HR8V3360",
+     "p": 0.9981,
+     "passes": [
+      "HR8W3360",
+      "HR8WV3360",
+      "HR 8VV 3360",
+      "Hr 8 v 3360"
+     ],
+     "seen": [
+      "WHITE",
+      "Mahindra",
+      "Scorpio-N"
+     ]
+    },
+    {
+     "capture": 1768,
+     "kind": "near_miss",
+     "true_plate": "WB26SJJ3328",
+     "recorded": "WB26SJ3328",
+     "attributed_to": "WB26SJ3328",
+     "p": 0.981,
+     "passes": [
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328"
+     ],
+     "seen": [
+      "BLUE",
+      "Mahindra",
+      "XUV700"
+     ]
+    },
+    {
+     "capture": 693,
+     "kind": "near_miss",
+     "true_plate": "UP49DY8243",
+     "recorded": "UP49DY8243",
+     "attributed_to": "UP49DJY8243",
+     "p": 0.998,
+     "passes": [
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP49DY 8243",
+      "UP 49 DY 8243"
+     ],
+     "seen": [
+      "SILVER",
+      "Maruti Suzuki",
+      "Brezza"
+     ]
+    }
+   ]
+  },
+  "g": {
+   "name": "Gradient-boosted trees + isotonic calibration (pairwise)",
+   "n": 4000,
+   "n_registered": 3183,
+   "n_unregistered": 817,
+   "n_misread": 384,
+   "n_twin": 656,
+   "n_by_kind": {
+    "fleet_neighbour": 118,
+    "junk": 117,
+    "near_miss": 218,
+    "unregistered": 364
+   },
+   "top1_registered": 0.9994,
+   "top1_misread": 0.9948,
+   "top1_twin": 0.997,
+   "unregistered_not_attributed": 0.9939,
+   "unregistered_abstained": 0.9608,
+   "not_attributed_by_kind": {
+    "fleet_neighbour": 0.9746,
+    "junk": 1.0,
+    "near_miss": 0.9908,
+    "unregistered": 1.0
+   },
+   "abstained_by_kind": {
+    "fleet_neighbour": 0.839,
+    "junk": 1.0,
+    "near_miss": 0.9404,
+    "unregistered": 1.0
+   },
+   "auto_share": 0.7655,
+   "review_share": 0.0357,
+   "abstain_share": 0.1988,
+   "auto_precision": 0.9984,
+   "wrong_auto": 5,
+   "missed": 10,
+   "expected_cost_per_read": 0.1057,
+   "ece": 0.0065,
+   "cost_by_fold": [
+    0.2662,
+    0.0719,
+    0.0979,
+    0.0555,
+    0.0418
+   ],
+   "cost_sd": 0.0819,
+   "versus_final": {
+    "mean": 0.0302,
+    "lo": -0.03,
+    "hi": 0.0947,
+    "vehicles": 1603
+   },
+   "wrong_autos": [
+    {
+     "capture": 653,
+     "kind": "fleet_neighbour",
+     "true_plate": "DL82PA8071",
+     "recorded": "DL82PA8071",
+     "attributed_to": "DL82PA8073",
+     "p": 1.0,
+     "passes": [
+      "DL 82PA 8071",
+      "DL 82 PA 8071",
+      "DL 82 PA 8071",
+      "DL 82 PA 8071"
+     ],
+     "seen": [
+      "SILVER",
+      "TVS",
+      "Jupiter"
+     ]
+    },
+    {
+     "capture": 1782,
+     "kind": "fleet_neighbour",
+     "true_plate": "DL2R7089",
+     "recorded": "DL2R7089",
+     "attributed_to": "DL2R7087",
+     "p": 1.0,
+     "passes": [
+      "DL2R7089",
+      "DL2R7089",
+      "DL 2R7089",
+      "Dl 2 R 7089"
+     ],
+     "seen": [
+      "WHITE",
+      "Hyundai",
+      "Venue"
+     ]
+    },
+    {
+     "capture": 2237,
+     "kind": "near_miss",
+     "true_plate": "DL8TG6707",
+     "recorded": "DL8TG6707",
+     "attributed_to": "DL88TG6707",
+     "p": 1.0,
+     "passes": [
+      "DL8TG6707",
+      "DL 8 TG 6707",
+      "dl 8 tg 6707",
+      "Dl 8 tg 6707"
+     ],
+     "seen": [
+      "WHITE",
+      "Tata",
+      "Ace Gold"
+     ]
+    },
+    {
+     "capture": 2714,
+     "kind": "fleet_neighbour",
+     "true_plate": "KA93ZAM9082",
+     "recorded": "KA93ZAM9082",
+     "attributed_to": "KA93ZAM9081",
+     "p": 1.0,
+     "passes": [
+      "KA 93 ZAM 9082",
+      "KA 93 ZAM 9082",
+      "KA 93 ZAM 9082",
+      "KA 93 ZAM 9082"
+     ],
+     "seen": [
+      "GREY",
+      "Honda",
+      "Amaze"
+     ]
+    },
+    {
+     "capture": 1768,
+     "kind": "near_miss",
+     "true_plate": "WB26SJJ3328",
+     "recorded": "WB26SJ3328",
+     "attributed_to": "WB26SJ3328",
+     "p": 1.0,
+     "passes": [
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328",
+      "WB 26 SJ 3328"
+     ],
+     "seen": [
+      "BLUE",
+      "Mahindra",
+      "XUV700"
+     ]
+    }
+   ]
+  }
+ },
+ "final_model": {
+  "weights": [
+   {
+    "feature": "plate_ll",
+    "weight": 3.6421
+   },
+   {
+    "feature": "lev_sim",
+    "weight": -1.959
+   },
+   {
+    "feature": "tfidf_cos",
+    "weight": -1.9907
+   },
+   {
+    "feature": "jaccard2",
+    "weight": 3.4271
+   },
+   {
+    "feature": "exact",
+    "weight": 0.2263
+   },
+   {
+    "feature": "lookalike",
+    "weight": 0.2263
+   },
+   {
+    "feature": "colour_llr",
+    "weight": 1.0852
+   },
+   {
+    "feature": "model_ev",
+    "weight": 0.5473
+   },
+   {
+    "feature": "type_ev",
+    "weight": 1.0534
+   },
+   {
+    "feature": "none:const",
+    "weight": 10.9276
+   },
+   {
+    "feature": "none:best_plate_ll",
+    "weight": -4.4762
+   },
+   {
+    "feature": "none:top_valid",
+    "weight": 0.0658
+   },
+   {
+    "feature": "none:ocr_conf",
+    "weight": 0.8288
+   },
+   {
+    "feature": "none:self_gap",
+    "weight": -0.3228
+   },
+   {
+    "feature": "none:best_ctx",
+    "weight": -2.5256
+   },
+   {
+    "feature": "none:self_support",
+    "weight": 0.8375
+   },
+   {
+    "feature": "none:gap_x_support",
+    "weight": 1.0626
+   },
+   {
+    "feature": "none:gap_x_conf",
+    "weight": -0.1213
+   }
+  ],
+  "temperature": 0.905617365170139,
+  "l2": 1e-05,
+  "l2_search": [
+   {
+    "l2": 1e-05,
+    "temperature": 0.906,
+    "val_nll": 0.02007
+   },
+   {
+    "l2": 3e-05,
+    "temperature": 0.841,
+    "val_nll": 0.02121
+   },
+   {
+    "l2": 0.0001,
+    "temperature": 0.841,
+    "val_nll": 0.02386
+   },
+   {
+    "l2": 0.0003,
+    "temperature": 0.841,
+    "val_nll": 0.02919
+   },
+   {
+    "l2": 0.001,
+    "temperature": 0.841,
+    "val_nll": 0.03912
+   },
+   {
+    "l2": 0.003,
+    "temperature": 0.781,
+    "val_nll": 0.05297
+   },
+   {
+    "l2": 0.01,
+    "temperature": 0.725,
+    "val_nll": 0.07788
+   },
+   {
+    "l2": 0.03,
+    "temperature": 0.725,
+    "val_nll": 0.11053
+   },
+   {
+    "l2": 0.1,
+    "temperature": 0.625,
+    "val_nll": 0.16066
+   }
+  ],
+  "bands": {
+   "tau_auto": 0.98,
+   "tau_none": 0.6667,
+   "expected_cost_per_read": 0.0175,
+   "bayes_tau_auto": 0.98,
+   "bayes_tau_none": 0.6667,
+   "tau_auto_tuned": 0.9026,
+   "tau_none_tuned": 0.31
+  },
+  "policies": {
+   "tuned on validation (deployed)": {
+    "n": 4000,
+    "n_registered": 3183,
+    "n_unregistered": 817,
+    "n_misread": 384,
+    "n_twin": 656,
+    "n_by_kind": {
+     "fleet_neighbour": 118,
+     "junk": 117,
+     "near_miss": 218,
+     "unregistered": 364
+    },
+    "top1_registered": 1.0,
+    "top1_misread": 1.0,
+    "top1_twin": 1.0,
+    "unregistered_not_attributed": 0.9963,
+    "unregistered_abstained": 0.9682,
+    "not_attributed_by_kind": {
+     "fleet_neighbour": 1.0,
+     "junk": 1.0,
+     "near_miss": 0.9862,
+     "unregistered": 1.0
+    },
+    "abstained_by_kind": {
+     "fleet_neighbour": 0.8559,
+     "junk": 1.0,
+     "near_miss": 0.9587,
+     "unregistered": 1.0
+    },
+    "auto_share": 0.7692,
+    "review_share": 0.0305,
+    "abstain_share": 0.2003,
+    "auto_precision": 0.999,
+    "wrong_auto": 3,
+    "missed": 10,
+    "expected_cost_per_read": 0.0755,
+    "ece": 0.0042,
+    "tau_auto": 0.98,
+    "tau_none": 0.7153
+   },
+   "Bayes thresholds from the costs": {
+    "n": 4000,
+    "n_registered": 3183,
+    "n_unregistered": 817,
+    "n_misread": 384,
+    "n_twin": 656,
+    "n_by_kind": {
+     "fleet_neighbour": 118,
+     "junk": 117,
+     "near_miss": 218,
+     "unregistered": 364
+    },
+    "top1_registered": 1.0,
+    "top1_misread": 1.0,
+    "top1_twin": 1.0,
+    "unregistered_not_attributed": 0.9963,
+    "unregistered_abstained": 0.9731,
+    "not_attributed_by_kind": {
+     "fleet_neighbour": 1.0,
+     "junk": 1.0,
+     "near_miss": 0.9862,
+     "unregistered": 1.0
+    },
+    "abstained_by_kind": {
+     "fleet_neighbour": 0.8729,
+     "junk": 1.0,
+     "near_miss": 0.9679,
+     "unregistered": 1.0
+    },
+    "auto_share": 0.7692,
+    "review_share": 0.0293,
+    "abstain_share": 0.2015,
+    "auto_precision": 0.999,
+    "wrong_auto": 3,
+    "missed": 11,
+    "expected_cost_per_read": 0.075,
+    "ece": 0.0042,
+    "tau_auto": 0.98,
+    "tau_none": 0.6667
+   },
+   "lecture p81 example (0.98 / 0.70)": {
+    "n": 4000,
+    "n_registered": 3183,
+    "n_unregistered": 817,
+    "n_misread": 384,
+    "n_twin": 656,
+    "n_by_kind": {
+     "fleet_neighbour": 118,
+     "junk": 117,
+     "near_miss": 218,
+     "unregistered": 364
+    },
+    "top1_registered": 1.0,
+    "top1_misread": 1.0,
+    "top1_twin": 1.0,
+    "unregistered_not_attributed": 0.9963,
+    "unregistered_abstained": 0.9706,
+    "not_attributed_by_kind": {
+     "fleet_neighbour": 1.0,
+     "junk": 1.0,
+     "near_miss": 0.9862,
+     "unregistered": 1.0
+    },
+    "abstained_by_kind": {
+     "fleet_neighbour": 0.8644,
+     "junk": 1.0,
+     "near_miss": 0.9633,
+     "unregistered": 1.0
+    },
+    "auto_share": 0.7692,
+    "review_share": 0.0297,
+    "abstain_share": 0.201,
+    "auto_precision": 0.999,
+    "wrong_auto": 3,
+    "missed": 11,
+    "expected_cost_per_read": 0.0755,
+    "ece": 0.0042,
+    "tau_auto": 0.98,
+    "tau_none": 0.7
+   }
+  }
+ },
+ "record_repair": {
+  "synthetic_test": {
+   "AUTO:ok": 391,
+   "top1_correct": 391,
+   "registered": 391,
+   "ABSTAIN:ok": 99,
+   "REVIEW:ok": 8,
+   "AUTO:wrong": 2
+  },
+  "bands": {
+   "tau_auto": 0.98,
+   "tau_none": 0.6667,
+   "expected_cost_per_read": 0.005,
+   "bayes_tau_auto": 0.98,
+   "bayes_tau_none": 0.6667,
+   "tau_auto_tuned": 0.978,
+   "tau_none_tuned": 0.3
+  },
+  "temperature": 0.3201577849769998,
+  "real_injected_errors": {
+   "insurance plate typos": {
+    "records": 26,
+    "auto_correct": 26
+   },
+   "policies of unregistered vehicles (must be left alone)": {
+    "records": 45,
+    "left_alone": 43,
+    "review": 2
+   },
+   "police plate typos": {
+    "records": 7,
+    "auto_correct": 7
+   }
+  },
+  "weights": [
+   {
+    "feature": "plate_ll",
+    "weight": 0.5381
+   },
+   {
+    "feature": "lev_sim",
+    "weight": 0.5013
+   },
+   {
+    "feature": "chassis_match",
+    "weight": 0.3987
+   },
+   {
+    "feature": "chassis_known",
+    "weight": 0.0126
+   },
+   {
+    "feature": "name_sim",
+    "weight": 0.2886
+   },
+   {
+    "feature": "name_known",
+    "weight": 0.0368
+   },
+   {
+    "feature": "model_ev",
+    "weight": 0.6998
+   },
+   {
+    "feature": "colour_ev",
+    "weight": 0.4053
+   },
+   {
+    "feature": "none:const",
+    "weight": 0.1717
+   },
+   {
+    "feature": "none:best_plate_ll",
+    "weight": -0.2745
+   },
+   {
+    "feature": "none:chassis_unmatched",
+    "weight": 0.3824
+   },
+   {
+    "feature": "none:self_gap",
+    "weight": 0.4229
+   }
+  ]
+ },
+ "ppjoin": {
+  "pairs_all": 3055680,
+  "probed": 251919,
+  "pruned_by_position": 148715,
+  "verified": 78571,
+  "matches": 3795,
+  "reduction_ratio": 0.974287,
+  "threshold": 0.5,
+  "pair_completeness": 0.9947,
+  "seconds": 0.46,
+  "nested_loop_seconds": 3.42,
+  "nested_loop_matches": 3795,
+  "same_answer_as_nested_loops": true
+ },
+ "seconds": 606.1
+}

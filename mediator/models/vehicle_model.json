@@ -1,0 +1,1 @@
+{"alpha": 1.0, "model_llr": {"same model": 3.4223950630843967, "sibling model": 1.29507399498408, "same make": -0.9967677210554577, "different vehicle": -3.4316550075892716, "no evidence": 0.0}, "type_llr": {"agrees": 1.5035238734010585, "differs": -7.523854964311996, "no evidence": 0.0}, "trained_on": 2570}
