@@ -600,6 +600,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true", help="leave the cluster running at the end (Ctrl+C stops it)")
     args = ap.parse_args(argv)
+    # OCR text can hold characters a Windows console cannot print; never crash on them
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     rng = random.Random(21)
     root = tempfile.mkdtemp(prefix="iia-rehearsal-")
     cluster = Cluster(root)
