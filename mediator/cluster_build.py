@@ -31,6 +31,7 @@ Usage
     python cluster_build.py --skip-train    # data only; train later with
                                             #   python -m matching.train
     python cluster_build.py --match-only    # re-render only the matcher's captures
+    python cluster_build.py --bundles-only  # re-zip dist/ after a change to the node code
 """
 from __future__ import annotations
 
@@ -84,6 +85,97 @@ def _row_count(db_path: str, table: str) -> int:
         return con.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
     finally:
         con.close()
+
+
+def package_nodes(manifest, per_source, local=DEFAULT_LOCAL, dist_dir: str = "dist"):
+    """One zip per remote node: node code, its database, manifest and start scripts."""
+    build_id = manifest["build_id"]
+    dist = os.path.join(HERE, dist_dir)
+    shutil.rmtree(dist, ignore_errors=True)
+    os.makedirs(dist, exist_ok=True)
+
+    node_src = os.path.join(HERE, "node_template")
+    if not os.path.isdir(node_src):
+        print(f"\n  ! node_template/ not found next to cluster_build.py; "
+              f"bundles will contain the database only.")
+
+    remote = [n for n in NODES if n not in local]
+    print(f"\n  local on this machine : {', '.join(local) or 'none'}")
+    print(f"  shipped to teammates  : {', '.join(remote) or 'none'}\n")
+
+    for name in remote:
+        spec = NODES[name]
+        out = os.path.join(dist, f"node-{name}")
+        if os.path.isdir(node_src):
+            shutil.copytree(node_src, out, ignore=shutil.ignore_patterns(
+                "__pycache__", "venv", "*.log", "*.db", "*.db-journal"))
+        else:
+            os.makedirs(out, exist_ok=True)
+        shutil.copy2(os.path.join(HERE, spec["db"]), os.path.join(out, spec["db"]))
+
+        node_manifest = dict(manifest)
+        node_manifest["node"] = name
+        node_manifest["my_source"] = per_source[name]
+        with open(os.path.join(out, "manifest.json"), "w") as fh:
+            json.dump(node_manifest, fh, indent=2)
+
+        # A one-line start script with this node's name already filled in,
+        # so a teammate cannot start the wrong agency by accident.
+        with open(os.path.join(out, "START.bat"), "w", newline="\r\n") as fh:
+            fh.write(f"""@echo off
+cd /d "%~dp0"
+set NODE_NAME={name}
+call setup_and_run.bat
+""")
+        with open(os.path.join(out, "START.sh"), "w", newline="\n") as fh:
+            fh.write(f"""#!/bin/bash
+cd "$(dirname "$0")"
+export NODE_NAME={name}
+exec ./setup_and_run.sh
+""")
+        os.chmod(os.path.join(out, "START.sh"), 0o755)
+
+        with open(os.path.join(out, "WHICH-NODE.txt"), "w") as fh:
+            fh.write(f"""{spec['title']}  --  node "{name}"
+
+Database : {spec['db']}  ({per_source[name]['rows']} rows in {spec['table']})
+Build id : {build_id}
+
+Run START.bat (Windows) or ./START.sh (Mac/Linux).
+Everything else is in README-NODE.md.
+""")
+
+        archive = os.path.join(dist, f"node-{name}.zip")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for root, _dirs, files in os.walk(out):
+                for fname in files:
+                    full = os.path.join(root, fname)
+                    zf.write(full, os.path.relpath(full, dist))
+        size = os.path.getsize(archive) / 1024
+        print(f"  dist/node-{name}.zip   {per_source[name]['rows']:>6} rows   {size:>7.0f} KB")
+
+
+
+def repackage(local=DEFAULT_LOCAL, dist_dir: str = "dist"):
+    """
+    Re-package the node bundles from the databases already built, for example
+    after a change to the node code. The data, and so the build id, stay the
+    same; refuses if any shipped table's identifiers no longer match the
+    manifest (a database changed since the build).
+    """
+    with open(os.path.join(HERE, "manifest.json")) as fh:
+        manifest = json.load(fh)
+    per_source = {}
+    for name, spec in NODES.items():
+        path = os.path.join(HERE, spec["db"])
+        per_source[name] = {"table": spec["table"], "rows": _row_count(path, spec["table"]),
+                            "fingerprint": _table_fingerprint(path, spec["table"])}
+        want = (manifest["sources"].get(name) or {}).get("fingerprint")
+        if name not in local and want and want != per_source[name]["fingerprint"]:
+            raise SystemExit(f"{spec['db']} no longer matches build {manifest['build_id']}: "
+                             f"rebuild with python cluster_build.py instead")
+    print(f"Re-packaging the node bundles of build {manifest['build_id']}")
+    package_nodes(manifest, per_source, local, dist_dir)
 
 
 def rebuild_match_dataset(match_reads: int = 4000, workers: int = 2):
@@ -157,69 +249,7 @@ def build(num_vehicles: int = 1000, local=DEFAULT_LOCAL, dist_dir: str = "dist",
         json.dump(manifest, fh, indent=2)
     print(f"\n  build id  {build_id}")
 
-    # ---- per-node bundles ----
-    dist = os.path.join(HERE, dist_dir)
-    shutil.rmtree(dist, ignore_errors=True)
-    os.makedirs(dist, exist_ok=True)
-
-    node_src = os.path.join(HERE, "node_template")
-    if not os.path.isdir(node_src):
-        print(f"\n  ! node_template/ not found next to cluster_build.py; "
-              f"bundles will contain the database only.")
-
-    remote = [n for n in NODES if n not in local]
-    print(f"\n  local on this machine : {', '.join(local) or 'none'}")
-    print(f"  shipped to teammates  : {', '.join(remote) or 'none'}\n")
-
-    for name in remote:
-        spec = NODES[name]
-        out = os.path.join(dist, f"node-{name}")
-        if os.path.isdir(node_src):
-            shutil.copytree(node_src, out)
-        else:
-            os.makedirs(out, exist_ok=True)
-        shutil.copy2(os.path.join(HERE, spec["db"]), os.path.join(out, spec["db"]))
-
-        node_manifest = dict(manifest)
-        node_manifest["node"] = name
-        node_manifest["my_source"] = per_source[name]
-        with open(os.path.join(out, "manifest.json"), "w") as fh:
-            json.dump(node_manifest, fh, indent=2)
-
-        # A one-line start script with this node's name already filled in,
-        # so a teammate cannot start the wrong agency by accident.
-        with open(os.path.join(out, "START.bat"), "w", newline="\r\n") as fh:
-            fh.write(f"""@echo off
-cd /d "%~dp0"
-set NODE_NAME={name}
-call setup_and_run.bat
-""")
-        with open(os.path.join(out, "START.sh"), "w", newline="\n") as fh:
-            fh.write(f"""#!/bin/bash
-cd "$(dirname "$0")"
-export NODE_NAME={name}
-exec ./setup_and_run.sh
-""")
-        os.chmod(os.path.join(out, "START.sh"), 0o755)
-
-        with open(os.path.join(out, "WHICH-NODE.txt"), "w") as fh:
-            fh.write(f"""{spec['title']}  --  node "{name}"
-
-Database : {spec['db']}  ({per_source[name]['rows']} rows in {spec['table']})
-Build id : {build_id}
-
-Run START.bat (Windows) or ./START.sh (Mac/Linux).
-Everything else is in README-NODE.md.
-""")
-
-        archive = os.path.join(dist, f"node-{name}.zip")
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
-            for root, _dirs, files in os.walk(out):
-                for fname in files:
-                    full = os.path.join(root, fname)
-                    zf.write(full, os.path.relpath(full, dist))
-        size = os.path.getsize(archive) / 1024
-        print(f"  dist/node-{name}.zip   {per_source[name]['rows']:>6} rows   {size:>7.0f} KB")
+    package_nodes(manifest, per_source, local, dist_dir)
 
     # Part A moved shipped databases aside. Part B keeps them: all-local
     # fallback mode needs them, and a source with a URL in .env never falls
@@ -256,8 +286,12 @@ if __name__ == "__main__":
     ap.add_argument("--skip-train", action="store_true")
     ap.add_argument("--match-only", action="store_true",
                     help="re-render only the matcher's captures from ground_truth.json")
+    ap.add_argument("--bundles-only", action="store_true",
+                    help="re-package dist/ from the databases already built (same build id)")
     args = ap.parse_args()
-    if args.match_only:
+    if args.bundles_only:
+        repackage(tuple(args.local), args.dist)
+    elif args.match_only:
         rebuild_match_dataset(args.match_reads, args.workers)
         if not args.skip_train:
             from matching import train as matcher_train

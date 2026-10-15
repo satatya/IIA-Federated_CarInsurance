@@ -30,7 +30,7 @@ else.
    All six lines must pass.
 5. Send the mediator the URL, and the token in a separate message.
 
-Dashboard: <http://localhost:8001/> — search, add and remove records in this
+Dashboard: <http://localhost:8001/> — search, add, edit and remove records in this
 agency's database. Changes are visible to the mediator on its next query, which
 is the point: each agency stays in charge of its own data.
 

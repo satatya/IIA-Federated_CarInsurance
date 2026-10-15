@@ -108,7 +108,7 @@ tr.fade td{background:transparent}
 <main class="wrap">
   <div class="hero">
     <h1 id="title">Agency register</h1>
-    <p id="lede">Search, add or remove records in this agency's own database. The mediator sees every change on its next query.</p>
+    <p id="lede">Search, add, edit or remove records in this agency's own database. The mediator sees every change on its next query.</p>
     <div class="plate">
       <div class="strip" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 3v7M12 14v7M3 12h7M14 12h7M5.6 5.6l5 5M13.4 13.4l5 5M18.4 5.6l-5 5M10.6 13.4l-5 5"/></svg>
@@ -140,7 +140,7 @@ tr.fade td{background:transparent}
       <div class="form" id="fields"></div>
       <div class="actions">
         <button class="btn primary" type="submit" id="save">Add record</button>
-        <button class="btn" type="reset">Clear</button>
+        <button class="btn" type="reset" id="clear">Clear</button>
         <span class="note" id="save-note"></span>
       </div>
     </form>
@@ -164,7 +164,7 @@ tr.fade td{background:transparent}
 (() => {
   const PAGE = 25;
   const $ = (id) => document.getElementById(id);
-  const state = {node:"", table:"", key:"", cols:[], sample:{}, offset:0, total:0, token:"", valid:false};
+  const state = {node:"", table:"", key:"", cols:[], sample:{}, offset:0, total:0, token:"", valid:false, editing:null};
   const q = (n) => '"' + String(n).replace(/"/g,'""') + '"';
   const norm = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g,"");
 
@@ -215,7 +215,7 @@ tr.fade td{background:transparent}
     $("save-note").textContent = open ? ""
       : state.token ? "This node does not accept that token."
       : "Enter the write token above to add records.";
-    document.querySelectorAll("button[data-del]").forEach(b => b.disabled = !open);
+    document.querySelectorAll("button[data-del], button[data-edit]").forEach(b => b.disabled = !open);
   }
   let tokenTimer;
   $("token").addEventListener("input", e => {
@@ -251,11 +251,14 @@ tr.fade td{background:transparent}
         tr.appendChild(td);
       });
       if (opts.deletable){
-        const td=document.createElement("td"), b=document.createElement("button");
+        const td=document.createElement("td"), e=document.createElement("button"), b=document.createElement("button");
+        e.className="btn"; e.textContent="Edit"; e.dataset.edit=row[state.key];
+        e.disabled = !state.valid; e.style.marginRight = "6px";
+        e.addEventListener("click", () => editRecord(row));
         b.className="btn danger"; b.textContent="Remove"; b.dataset.del=row[state.key];
         b.disabled = !state.valid;
         b.addEventListener("click", () => removeRecord(row[state.key]));
-        td.appendChild(b); tr.appendChild(td);
+        td.append(e, b); tr.appendChild(td);
       }
       if (opts.flash && String(row[state.key]) === String(opts.flash)){
         tr.classList.add("flash");
@@ -312,6 +315,32 @@ tr.fade td{background:transparent}
     }catch(e){ show(msg,"err",`Could not remove ${key}: ${e.message}`); }
   }
 
+  // Editing reuses the add form: it is filled with the row, and saving updates
+  // that row (found by its original key) instead of inserting a new one.
+  function formValue(v, type){
+    if (v === null || v === undefined) return "";
+    const s = String(v);
+    if (type === "datetime-local") return s.replace(" ", "T").slice(0, 19);
+    if (type === "date") return s.slice(0, 10);
+    return s;
+  }
+  function editRecord(row){
+    state.editing = row[state.key];
+    state.cols.forEach(c => { const el = $("f-"+c.name); el.value = formValue(row[c.name], el.type); });
+    $("save").textContent = `Save changes to ${state.editing}`;
+    $("clear").textContent = "Cancel edit";
+    hide($("add-msg"));
+    $("tab-add").textContent = "Edit record";
+    select("add");
+  }
+  function endEdit(){
+    state.editing = null;
+    $("save").textContent = "Add record";
+    $("clear").textContent = "Clear";
+    $("tab-add").textContent = "Add record";
+  }
+  $("add-form").addEventListener("reset", () => endEdit());
+
   const inputType = (t) => {
     t = (t||"").toUpperCase();
     if (t.startsWith("DATETIME")||t.startsWith("TIMESTAMP")) return "datetime-local";
@@ -333,6 +362,7 @@ tr.fade td{background:transparent}
       const input = document.createElement("input");
       input.id=id; input.name=c.name; input.type=inputType(c.type);
       if (input.type==="number") input.step="any";
+      if (input.type==="datetime-local") input.step="1";   // the records keep seconds
       if (isKey){ input.required=true; input.className="keyinput"; }
       const ex = state.sample[c.name];
       if (ex !== null && ex !== undefined && input.type === "text") input.placeholder = "e.g. "+ex;
@@ -342,6 +372,27 @@ tr.fade td{background:transparent}
   $("add-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const msg = $("add-msg"); hide(msg);
+    if (state.editing !== null && state.editing !== undefined){
+      const sets=[], params={k: state.editing};
+      state.cols.forEach((c,i) => {
+        let v = $("f-"+c.name).value.trim();
+        if (c.name === state.key) v = v.toUpperCase() || state.editing;
+        if (inputType(c.type) === "datetime-local" && v) v = v.replace("T", " ");
+        params["v"+i] = v === "" ? null : (inputType(c.type) === "number" ? Number(v) : v);
+        sets.push(`${q(c.name)} = :v${i}`);
+      });
+      const keyIdx = state.cols.findIndex(c => c.name === state.key);
+      const newKey = params["v"+keyIdx];
+      try{
+        const r = await sql(`UPDATE ${q(state.table)} SET ${sets.join(", ")} WHERE ${q(state.key)} = :k`, params);
+        const was = state.editing;
+        e.target.reset();
+        $("search").value = newKey || ""; state.offset = 0;
+        select("register"); await loadPage(newKey); refreshHealth();
+        show($("register-msg"),"ok",`Saved ${was} (${r.affected} row, ${r.elapsed_ms} ms). The mediator sees the change on its next query.`);
+      }catch(err){ show(msg,"err","Could not save the change: "+err.message); }
+      return;
+    }
     const cols=[], params={};
     state.cols.forEach((c,i) => {
       let v = $("f-"+c.name).value.trim();
