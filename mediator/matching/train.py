@@ -1235,7 +1235,7 @@ def write_markdown(r):
         f"(reduction {p['reduction_ratio']:.2%}); the same {p['matches']} matches as nested loops: "
         f"{p['same_answer_as_nested_loops']}; true vehicle among the matches for {p['pair_completeness']:.1%} of reads; "
         f"{p['seconds']}s against {p['nested_loop_seconds']}s.\n")
-    with open(os.path.join(MODELS, "EVALUATION.md"), "w") as fh:
+    with open(os.path.join(MODELS, "EVALUATION.md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(L) + "\n")
 
 
