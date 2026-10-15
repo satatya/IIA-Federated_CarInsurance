@@ -41,8 +41,9 @@ that id on its dashboard and on the mediator's **Federation** tab.
 
 ## 1. Mediator laptop: first run, everything local (15 minutes)
 
-You need Python 3.10 to 3.13 and this folder, unzipped somewhere short such as
-`E:\IIA\`.
+You need Python 3.10 to 3.13. Unzip `IIA-Part-B-federated.zip` somewhere short
+such as `E:\IIA\`. Windows' "Extract All" adds a folder named after the zip;
+any location works as long as you `cd` into `IIA-Part-B\mediator`.
 
 ```powershell
 cd E:\IIA\IIA-Part-B\mediator
