@@ -90,6 +90,24 @@ def snapshots():
     return out
 
 
+def _items(paragraph: str):
+    """A commit-message paragraph as lines for a quote: one per bullet, or the paragraph joined."""
+    lines = [x for x in paragraph.splitlines() if not x.startswith(("Co-Authored-By", "Claude-Session"))]
+    if not lines:
+        return []
+    if not lines[0].lstrip().startswith("- "):
+        text = " ".join(x.strip() for x in lines)
+        if not any(x.lstrip().startswith("- ") for x in lines[1:]):
+            return [text] if text else []
+    out = []
+    for x in lines:
+        if x.lstrip().startswith("- ") or not out:
+            out.append(x.strip())
+        else:
+            out[-1] += " " + x.strip()
+    return out
+
+
 def main():
     ps, cs, snaps = prompts(), commits(), snapshots()
     steps = []
@@ -121,10 +139,8 @@ def main():
             L.append(f"- **reviewed** `{r['hash']}`: {r['summary']} (+{r.get('added', 0)}/-{r.get('removed', 0)} lines)")
             if r["body"]:
                 for para in r["body"].split("\n\n"):
-                    para = " ".join(x.strip() for x in para.splitlines()
-                                    if not x.startswith(("Co-Authored-By", "Claude-Session")))
-                    if para:
-                        L.append(f"  > {para}")
+                    for item in _items(para):
+                        L.append(f"  > {item}")
         if not s["reviewed"] and s["generated"]:
             L.append("- no changes were needed after testing")
         L.append("")
