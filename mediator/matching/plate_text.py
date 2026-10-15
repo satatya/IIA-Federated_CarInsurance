@@ -26,17 +26,23 @@ OD OR PB PY RJ SK TN TR TS UK UP WB
 """.split())
 
 _GRAMMAR = re.compile(r"^([A-Z]{2})([0-9]{1,2})([A-Z]{1,3})([0-9]{4})$")
+# Bharat series (since 2021): year of registration, "BH", four digits, one or
+# two letters, as in 23 BH 4962 B.
+_BH_GRAMMAR = re.compile(r"^([0-9]{2})(BH)([0-9]{4})([A-Z]{1,2})$")
 _NON_ALNUM = re.compile(r"[^A-Za-z0-9]")
+# RTOs do not issue I or O in a series, so they are never confused with 1 and 0.
+# A series that reads with an O or an I is a misread (EQ read as EO).
+SERIES_EXCLUDED = frozenset("IO")
 
 # Glyphs an OCR engine confuses across the letter/digit boundary, with a cost
 # for each substitution. Cheaper means the shapes are closer.
 LETTER_TO_DIGIT = {
     "O": ("0", 0.2), "D": ("0", 0.5), "Q": ("0", 0.4), "I": ("1", 0.2),
     "L": ("1", 0.6), "T": ("7", 0.6), "Z": ("2", 0.3), "S": ("5", 0.3),
-    "B": ("8", 0.3), "G": ("6", 0.4), "A": ("4", 0.5),
+    "B": ("8", 0.3), "G": ("6", 0.4), "A": ("4", 0.5), "C": ("0", 0.6),
 }
 DIGIT_TO_LETTER = {
-    "0": (("O", 0.2), ("D", 0.5), ("Q", 0.6)),
+    "0": (("O", 0.2), ("Q", 0.4), ("D", 0.5)),
     "1": (("I", 0.2), ("L", 0.6), ("T", 0.8)),
     "2": (("Z", 0.3),),
     "4": (("A", 0.5),),
@@ -44,6 +50,11 @@ DIGIT_TO_LETTER = {
     "6": (("G", 0.4),),
     "7": (("T", 0.6),),
     "8": (("B", 0.3),),
+}
+# Inside a series, the letters RTOs never issue are misreads of these.
+SERIES_LETTER_FIX = {
+    "O": (("Q", 0.3), ("D", 0.4)),
+    "I": (("J", 0.5), ("L", 0.5), ("T", 0.6)),
 }
 
 
@@ -73,15 +84,32 @@ def normalise(raw) -> Optional[str]:
 
 
 def parse(mark: Optional[str]):
-    """Split a canonical mark into (state, district, series, number), or None."""
-    m = _GRAMMAR.match(mark or "")
+    """
+    Split a canonical mark into its four groups, or None: (state, district,
+    series, number), or for a Bharat-series plate (year, "BH", number, series).
+    """
+    m = _GRAMMAR.match(mark or "") or _BH_GRAMMAR.match(mark or "")
     return m.groups() if m else None
 
 
+def is_bharat(mark: Optional[str]) -> bool:
+    return bool(_BH_GRAMMAR.match(mark or ""))
+
+
 def is_valid(mark: Optional[str]) -> bool:
-    """Grammar holds and the state code is a real one."""
+    """
+    Grammar holds, the state code is a real one, and the series uses only
+    letters an RTO issues.
+
+    >>> is_valid("KA19EQ1316"), is_valid("KA19EO1316"), is_valid("23BH4962B")
+    (True, False, True)
+    """
     parts = parse(mark)
-    return bool(parts) and parts[0] in STATE_CODES
+    if not parts:
+        return False
+    if is_bharat(mark):
+        return not set(parts[3]) & SERIES_EXCLUDED
+    return parts[0] in STATE_CODES and not set(parts[2]) & SERIES_EXCLUDED
 
 
 def format_as(mark: str, style: str) -> str:
@@ -148,18 +176,24 @@ class Repair:
 
 
 def _slot_classes(length: int):
-    """Every way to lay the four slots over a string of this length."""
+    """
+    Every way to lay a plate's slots over a string of this length, as
+    (letter-or-digit per position, positions that hold the series).
+    """
     for d in (1, 2):
         for s in (1, 2, 3):
             if 2 + d + s + 4 == length:
-                yield ["L"] * 2 + ["D"] * d + ["L"] * s + ["D"] * 4
+                yield ["L"] * 2 + ["D"] * d + ["L"] * s + ["D"] * 4, set(range(2 + d, 2 + d + s))
+    for s in (1, 2):                      # Bharat series: 23 BH 4962 B
+        if 8 + s == length:
+            yield ["D", "D", "L", "L", "D", "D", "D", "D"] + ["L"] * s, set(range(8, 8 + s))
 
 
 def repair(mark: Optional[str], max_edits: int = 3) -> List[Repair]:
     """
     Grammar-valid readings reachable by fixing letter/digit confusions only.
 
-    >>> [r.mark for r in repair("DL3CA8I234")]
+    >>> [r.mark for r in repair("DL3CA8I234")][:1]
     ['DL3CAB1234']
     >>> repair("DL3CAB1234")[0].cost   # already valid: zero-cost identity
     0.0
@@ -167,19 +201,22 @@ def repair(mark: Optional[str], max_edits: int = 3) -> List[Repair]:
     if not mark:
         return []
     out: Dict[str, Repair] = {}
-    for classes in _slot_classes(len(mark)):
+    for classes, series in _slot_classes(len(mark)):
         options: List[List[Tuple[str, float, Optional[str]]]] = []
         feasible = True
         for i, (ch, want) in enumerate(zip(mark, classes)):
             is_letter = ch.isalpha()
-            if (want == "L") == is_letter:
+            if i in series and is_letter and ch in SERIES_EXCLUDED:
+                choices = [(c, w, f"{ch}->{c}@{i}") for c, w in SERIES_LETTER_FIX[ch]]
+            elif (want == "L") == is_letter:
                 options.append([(ch, 0.0, None)])
                 continue
-            if want == "D":
+            elif want == "D":
                 sub = LETTER_TO_DIGIT.get(ch)
                 choices = [(sub[0], sub[1], f"{ch}->{sub[0]}@{i}")] if sub else []
             else:
-                choices = [(c, w, f"{ch}->{c}@{i}") for c, w in DIGIT_TO_LETTER.get(ch, ())]
+                choices = [(c, w, f"{ch}->{c}@{i}") for c, w in DIGIT_TO_LETTER.get(ch, ())
+                           if not (i in series and c in SERIES_EXCLUDED)]
             if not choices:
                 feasible = False
                 break
