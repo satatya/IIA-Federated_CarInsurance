@@ -278,7 +278,8 @@ def check_matching(api: API, rep: Report, examples: List[Dict]):
         rep.check(f"Rubric 1: typed misread {ex['recorded']} (read {ex['read']}) ranks the true vehicle first",
                   top.get("plate") == ex["truth"],
                   f"top {top.get('plate')} p={top.get('probability')}, truth {ex['truth']}, decision "
-                  f"{res['decision']}, {len(res['candidates'])} vehicles scored, P(none)={res['none_probability']}")
+                  f"{res['decision']}, {len(res.get('candidate_plates') or res['candidates'])} vehicles scored, "
+                  f"P(none)={res['none_probability']}")
     ex = examples[0]
     with open(os.path.join(api.c.mediator_dir, ex["frame"]), "rb") as fh:
         b64 = base64.b64encode(fh.read()).decode()
@@ -308,9 +309,9 @@ def settle(api: API, rounds: int = 3) -> Dict:
         scan = api.get("/api/v2/quality/scan")
         reviews = [i for i in scan["issues"] if i["decision"] == "REVIEW"]
         for i in reviews:
-            first = next((o for o in i.get("options") or [] if o["id"] != "keep"), None)
+            choice = i.get("recommended") or "keep"
             r = api.post(f"/api/v2/quality/review/{i['id']}",
-                         {"option": first["id"] if first else "keep", "note": "rehearsal: highlighted option"})
+                         {"option": choice, "note": "rehearsal: the highlighted (recommended) option"})
             accepted += bool(r.get("ok", True))
         scan = api.get("/api/v2/quality/scan")
         if scan["summary"]["auto_fixable"] == 0 and scan["summary"]["needs_review"] == 0:
@@ -401,8 +402,7 @@ def check_insert_policy(api: API, rep: Report, rng: random.Random) -> Optional[D
     if issue["decision"] == "AUTO":
         res = api.post("/api/v2/quality/apply", {"ids": [issue["id"]]})
     else:
-        opt = next((o for o in issue["options"] if o["id"] == f"plate:{truth}"), None)
-        res = api.post(f"/api/v2/quality/review/{issue['id']}", {"option": opt["id"] if opt else "keep"})
+        res = api.post(f"/api/v2/quality/review/{issue['id']}", {"option": issue.get("recommended") or "keep"})
     now = api.node_sql("insurance", "SELECT insured_vehicle_no FROM motor_policy WHERE policy_ref = :r",
                        {"r": ref})["rows"]
     got = now[0]["insured_vehicle_no"] if now else None
@@ -446,7 +446,7 @@ def check_modify_colour(api: API, rep: Report):
         if issue["decision"] == "AUTO":
             api.post("/api/v2/quality/apply", {"ids": [issue["id"]]})
         else:
-            api.post(f"/api/v2/quality/review/{issue['id']}", {"option": "apply"})
+            api.post(f"/api/v2/quality/review/{issue['id']}", {"option": issue.get("recommended") or "apply"})
         got = api.node_sql("rto", "SELECT body_colour FROM vehicle_register WHERE registration_mark = :m",
                            {"m": reg["registration_mark"]})["rows"][0]["body_colour"]
         rep.check("Modify: the register colour is repaired on the RTO node", context.colour_family(got) == fam,
