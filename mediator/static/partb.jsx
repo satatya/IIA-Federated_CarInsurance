@@ -425,7 +425,7 @@ function PBIssueEvidence({ ev }) {
 
 function PBIssue({ issue, onApply, onChoose, busy }) {
     const ev = issue.evidence || {};
-    const firstChoice = (issue.options || []).find(o => o.id !== 'keep');
+    const firstChoice = (issue.options || []).find(o => o.id === issue.recommended) || (issue.options || []).find(o => o.id !== 'keep');
     return (
         <div className={`pb-issue pb-issue-${issue.decision.toLowerCase()}`}>
             <div className="pb-issue-head">
@@ -508,9 +508,8 @@ function DataQualityPage({ onNavigate, toast }) {
         const reviews = (scan ? scan.issues : []).filter(i => i.decision === 'REVIEW');
         let ok = 0, failed = 0;
         for (const i of reviews) {
-            const first = (i.options || []).find(o => o.id !== 'keep');
-            if (!first) continue;
-            try { const r = await pbApi(`/api/v2/quality/review/${i.id}`, { option: first.id, note: 'accepted the top suggestion in bulk' }); r.ok === false ? failed++ : ok++; }
+            const choice = i.recommended || 'keep';
+            try { const r = await pbApi(`/api/v2/quality/review/${i.id}`, { option: choice, note: 'accepted the highlighted (recommended) option in bulk' }); r.ok === false ? failed++ : ok++; }
             catch (e) { failed++; }
         }
         toast(`${ok} reviews accepted${failed ? `, ${failed} failed` : ''}`, failed ? 'error' : 'success');
@@ -542,7 +541,10 @@ function DataQualityPage({ onNavigate, toast }) {
             </div>
             {scan && Object.keys(scan.unavailable || {}).length > 0 && (
                 <div className="status-banner status-warning" style={{ marginBottom: 14 }}>
-                    Not reachable now: {Object.keys(scan.unavailable).join(', ')}. Issues there are from the last data seen, and fixes to them will fail until the node answers.
+                    Not reachable now: {Object.keys(scan.unavailable).join(', ')}.{' '}
+                    {Object.keys((s && s.withheld) || {}).length
+                        ? `Not checked until it answers: ${Object.entries(s.withheld).map(([k, v]) => v).join('; ')}. Nothing is proposed from stale data.`
+                        : 'Scan again once the node answers.'}
                 </div>)}
             <div className="stats-row" style={{ marginBottom: 16 }}>
                 <div className={`stat-card ${s && s.open_anomalies ? 'orange' : 'green'}`}><div className="stat-value">{s ? s.open_anomalies : '…'}</div><div className="stat-label">Open anomalies</div></div>
@@ -589,7 +591,7 @@ function DataQualityPage({ onNavigate, toast }) {
                 <div className="modal-overlay" onClick={() => setConfirmBulk(false)}>
                     <div className="modal" onClick={e => e.stopPropagation()}>
                         <h3>Accept {s.needs_review} suggestions?</h3>
-                        <p>Each review card's highlighted option (the most probable vehicle, or the suggested fix) is recorded as a person's decision.
+                        <p>Each review card's highlighted option is recorded as a person's decision: the most probable vehicle where the options carry probabilities, otherwise the option that changes least.
                            Only do this after reading the cards; anything can be undone from the audit log.</p>
                         <div className="modal-actions">
                             <button className="btn btn-outline" onClick={() => setConfirmBulk(false)}>Cancel</button>
@@ -756,14 +758,19 @@ function AlgorithmPage() {
     const st = m.stress || {};
     const occ = (st.occluded_twin || {}).models || {};
     const bake = Object.entries(m.measure_bakeoff || {}).sort((a, b) => ((b[1].misread || {}).top1 || 0) - ((a[1].misread || {}).top1 || 0));
+    const lecture = bake.filter(([n]) => n !== 'Learned noisy channel');
     const cg = (m.candidate_generation || {}).multi_pass || {};
+    const pr = m.protocol || {};
+    const fm = m.final_model || {};
     const c = ev.cleansing;
+    const vs = s => s.versus_final ? `${s.versus_final.mean >= 0 ? '+' : ''}${s.versus_final.mean.toFixed(3)} [${s.versus_final.lo.toFixed(3)}, ${s.versus_final.hi.toFixed(3)}]` : '—';
+    const kinds = (m.data || {}).by_kind || {};
     return (
         <div className="page-enter">
             <div className="section-header">
                 <h2>Why this algorithm</h2>
-                <div className="section-desc">Every number here comes from <span className="mono">python -m matching.train</span> and <span className="mono">python -m cleansing.evaluate</span>,
-                    on vehicles the models never saw in training (split by vehicle, lecture p83). Generated {m.built}.</div>
+                <div className="section-desc">Every number here comes from <span className="mono">python -m matching.train</span> and <span className="mono">python -m cleansing.evaluate</span>.
+                    {pr.folds ? <> {m.data.captures} labelled captures, {pr.folds}-fold cross-validation split by vehicle (lecture p83): each capture is scored once, by models that never saw its vehicle.</> : ' Split by vehicle (lecture p83).'} Generated {m.built}.</div>
             </div>
             <div className="card"><div className="card-header">The pipeline (lecture p68: candidates, features, score, decide)</div>
                 <div className="card-body pb-text">
@@ -772,49 +779,56 @@ function AlgorithmPage() {
                         <li><b>Candidates</b> (filter, lecture p45-53, p80): exact &cup; lookalike key &cup; bigram count filter with size filter (ED &le; 3) &cup; TF-IDF top-20.
                             Pair completeness <b>{pbPct(cg.pair_completeness, 2)}</b> with {cg.avg_candidates} candidates per read: <b>{pbPct(cg.reduction_ratio)}</b> of comparisons avoided.</li>
                         <li><b>Features</b>: a <b>noisy-channel</b> edit distance whose costs are learned from this OCR's own errors (Needleman-Wunsch with a learned substitution matrix),
-                            Levenshtein, TF-IDF cosine, bigram Jaccard, exact and lookalike flags; and <b>context</b>: colour (learned confusion model), make/model, body type.</li>
-                        <li><b>Score</b>: a conditional logit over the candidates <i>plus "none of these"</i>, temperature-calibrated (ECE {fin.ece}).</li>
-                        <li><b>Decide</b> (p81): automatic above {pbPct((m.final_model.bands || {}).tau_auto, 1)}, abstain when P(none) &ge; {pbPct((m.final_model.bands || {}).tau_none, 1)},
+                            Levenshtein, TF-IDF cosine, bigram Jaccard, exact and lookalike flags; and <b>context</b>: colour (learned confusion model), make/model and body type (learned likelihood ratios).</li>
+                        <li><b>Score</b>: a conditional logit over the candidates <i>plus "none of these"</i>, regularised and temperature-calibrated on validation (ECE {fin.ece}).</li>
+                        <li><b>Decide</b> (p81): automatic above {pbPct((fm.bands || {}).tau_auto, 1)}, abstain when P(none) &ge; {pbPct((fm.bands || {}).tau_none, 1)},
                             review between; thresholds chosen by expected cost (wrong automatic attribution {(m.costs || {}).wrong_auto}, review {(m.costs || {}).review}, missed vehicle {(m.costs || {}).missed}).</li>
                     </ol>
-                    <p><b>Why not one string measure?</b> Ranking the whole register, the best single measure reaches {bake.length > 1 ? pbPct((bake[1][1].misread || {}).top1) : '—'} on misread plates,
+                    <p><b>Why not one string measure?</b> Ranking the whole register, the best lecture measure ({lecture.length ? lecture[0][0] : '—'}) puts the true vehicle first for {lecture.length ? pbPct((lecture[0][1].misread || {}).top1) : '—'} of misread plates,
                         but no similarity score is a probability, so it cannot say when to stop and abstain. And when the one character that separates two registered near-twins is unreadable, the plate alone is a coin flip:
                         string features only, top-1 <b>{pbPct((occ.d || {}).top1)}</b>; with colour, make and model, <b>{pbPct((occ.f || {}).top1)}</b> with {(occ.f || {}).wrong_auto} wrong automatic attributions.
                         Context is what cleanses a noisy plate, as the problem statement asks.</p>
                 </div></div>
 
-            <div className="card" style={{ marginTop: 16 }}><div className="card-header">1. Each lecture measure alone, ranking all {m.data.registry} registered plates ({(bake[0] && bake[0][1].misread && bake[0][1].misread.n) || ''} misread test captures)</div>
+            <div className="card" style={{ marginTop: 16 }}><div className="card-header">1. Each lecture measure alone, ranking all {m.data.registry} registered plates ({(bake[0] && bake[0][1].misread && bake[0][1].misread.n) || ''} misread captures)</div>
                 <div className="card-body" style={{ padding: 0 }}><table className="data-table">
-                    <thead><tr><th>Measure</th><th>Top-1 all</th><th>Top-1 misread</th><th>Top-5 misread</th><th>MRR misread</th><th>Top-1 near-twins</th></tr></thead>
-                    <tbody>{bake.map(([name, s]) => (<tr key={name}><td>{name}</td><td>{pbPct(s.all.top1)}</td><td>{pbPct((s.misread || {}).top1)}</td>
-                        <td>{pbPct((s.misread || {}).top5)}</td><td>{((s.misread || {}).mrr || 0).toFixed(3)}</td><td>{pbPct((s.twin || {}).top1)}</td></tr>))}</tbody>
+                    <thead><tr><th>Measure</th><th>Top-1 misread</th><th>Top-5 misread</th><th>MRR misread</th><th>Top-1 misread near-twins</th><th>Top-1 correctly read</th></tr></thead>
+                    <tbody>{bake.map(([name, s]) => (<tr key={name}><td>{name}</td><td>{pbPct((s.misread || {}).top1)}</td>
+                        <td>{pbPct((s.misread || {}).top5)}</td><td>{((s.misread || {}).mrr || 0).toFixed(3)}</td><td>{pbPct((s.twin_misread || {}).top1)}</td><td>{pbPct((s.correct_sample || {}).top1)}</td></tr>))}</tbody>
                 </table></div></div>
 
-            <div className="card" style={{ marginTop: 16 }}><div className="card-header">2. Ways of combining the evidence (same {fin.n} test captures; {fin.n_unregistered} of unregistered vehicles)</div>
+            <div className="card" style={{ marginTop: 16 }}><div className="card-header">2. Ways of combining the evidence (the same {fin.n} test reads: {fin.n_unregistered} produced by no registered vehicle)</div>
                 <div className="card-body" style={{ padding: 0 }}><table className="data-table">
-                    <thead><tr><th></th><th>Approach</th><th>Top-1</th><th>Misread</th><th>Twins</th><th>Unregistered not attributed</th><th>Auto</th><th>Review</th><th>Auto precision</th><th>Wrong autos</th><th>Cost/read</th><th>ECE</th></tr></thead>
+                    <thead><tr><th></th><th>Approach</th><th>Top-1</th><th>Misread</th><th>Twins</th><th>Unregistered not attributed</th><th>Fleet neighbours not attributed</th><th>Auto</th><th>Review</th><th>Wrong autos</th><th>Cost/read (sd)</th><th>Cost vs final, 95%</th><th>ECE</th></tr></thead>
                     <tbody>{Object.entries(combos).map(([k, s]) => (<tr key={k} className={k === 'f' ? 'pb-best' : ''}><td>{k}</td><td>{s.name}</td>
                         <td>{pbPct(s.top1_registered)}</td><td>{pbPct(s.top1_misread)}</td><td>{pbPct(s.top1_twin)}</td><td>{pbPct(s.unregistered_not_attributed)}</td>
-                        <td>{pbPct(s.auto_share)}</td><td>{pbPct(s.review_share)}</td><td>{pbPct(s.auto_precision)}</td><td>{s.wrong_auto}</td><td>{s.expected_cost_per_read}</td><td>{s.ece === null ? '—' : s.ece}</td></tr>))}</tbody>
-                </table></div></div>
+                        <td>{pbPct((s.not_attributed_by_kind || {}).fleet_neighbour)}</td>
+                        <td>{pbPct(s.auto_share)}</td><td>{pbPct(s.review_share)}</td><td>{s.wrong_auto}</td>
+                        <td>{s.expected_cost_per_read}{s.cost_sd !== undefined ? ` (${s.cost_sd})` : ''}</td><td className="mono">{vs(s)}</td><td>{s.ece === null ? '—' : s.ece}</td></tr>))}</tbody>
+                </table>
+                    <div className="pb-sub" style={{ padding: '10px 14px' }}>Cost per read: wrong automatic attribution {(m.costs || {}).wrong_auto}, review {(m.costs || {}).review}, missed vehicle {(m.costs || {}).missed}.
+                        "Cost vs final" is the approach's cost minus the final model's on the same reads; the interval resamples vehicles 2000 times, so an interval above zero means the final model is cheaper beyond chance.
+                        {Object.keys(kinds).length ? ` Unregistered captures: ${Object.entries(kinds).filter(([k]) => k !== 'registered').map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ')}.` : ''}</div>
+                </div></div>
 
             <div className="card" style={{ marginTop: 16 }}><div className="card-header">3. Stress tests: where the plate alone cannot decide</div>
                 <div className="card-body" style={{ padding: 0 }}>{Object.entries(st).map(([k, v]) => (
                     <div key={k}><div className="pb-sub" style={{ padding: '10px 14px' }}><b>{v.what}</b> ({v.cases} reads)</div>
-                        <table className="data-table"><thead><tr><th>Model</th><th>Top-1 (ties count as wrong)</th><th>Wrong automatic attributions</th><th>Sent to review</th></tr></thead>
-                            <tbody>{Object.entries(v.models).map(([mk, r]) => (<tr key={mk}><td>{{ b: 'noisy channel alone', d: 'string features only', f: 'final: context + multi-pass' }[mk] || mk}</td>
+                        <table className="data-table"><thead><tr><th></th><th>Approach</th><th>Top-1 (ties count as wrong)</th><th>Wrong automatic attributions</th><th>Sent to review</th></tr></thead>
+                            <tbody>{Object.entries(v.models).map(([mk, r]) => (<tr key={mk} className={mk === 'f' ? 'pb-best' : ''}><td>{mk}</td><td>{(combos[mk] || {}).name || mk}</td>
                                 <td>{pbPct(r.top1)}</td><td>{r.wrong_auto}</td><td>{pbPct(r.review_share)}</td></tr>))}</tbody></table></div>))}
                 </div></div>
 
-            <div className="card" style={{ marginTop: 16 }}><div className="card-header">4. The final model's weights and decision policy</div>
+            <div className="card" style={{ marginTop: 16 }}><div className="card-header">4. The deployed model's weights and decision policy</div>
                 <div className="card-body" style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-                    <table className="info-table" style={{ maxWidth: 360 }}><tbody>{(m.final_model.weights || []).map(w => (
+                    <table className="info-table" style={{ maxWidth: 360 }}><tbody>{(fm.weights || []).map(w => (
                         <tr key={w.feature}><td className="mono">{w.feature}</td><td className="mono">{w.weight > 0 ? '+' : ''}{w.weight.toFixed(3)}</td></tr>))}</tbody></table>
                     <div style={{ flex: 1, minWidth: 360 }}>
-                        <table className="data-table"><thead><tr><th>Policy</th><th>&tau; auto</th><th>&tau; none</th><th>Auto</th><th>Review</th><th>Abstain</th><th>Cost/read</th></tr></thead>
-                            <tbody>{Object.entries(m.final_model.policies || {}).map(([k, p]) => (<tr key={k}><td>{k}</td><td>{p.tau_auto}</td><td>{p.tau_none}</td>
-                                <td>{pbPct(p.auto_share)}</td><td>{pbPct(p.review_share)}</td><td>{pbPct(p.abstain_share)}</td><td>{p.expected_cost_per_read}</td></tr>))}</tbody></table>
-                        <div className="pb-sub" style={{ marginTop: 8 }}>Temperature {m.final_model.temperature && m.final_model.temperature.toFixed(2)}. The OCR's most frequent confusions, learned:
+                        <table className="data-table"><thead><tr><th>Policy</th><th>&tau; auto</th><th>&tau; none</th><th>Auto</th><th>Review</th><th>Abstain</th><th>Wrong autos</th><th>Cost/read</th></tr></thead>
+                            <tbody>{Object.entries(fm.policies || {}).map(([k, p]) => (<tr key={k}><td>{k}</td><td>{p.tau_auto}</td><td>{p.tau_none}</td>
+                                <td>{pbPct(p.auto_share)}</td><td>{pbPct(p.review_share)}</td><td>{pbPct(p.abstain_share)}</td><td>{p.wrong_auto}</td><td>{p.expected_cost_per_read}</td></tr>))}</tbody></table>
+                        <div className="pb-sub" style={{ marginTop: 8 }}>{pr.deployed ? `Fitted on ${pr.deployed.train} captures, validated on ${pr.deployed.validation}. ` : ''}
+                            {fm.l2 !== undefined ? `L2 ${fm.l2} chosen on validation likelihood; ` : ''}temperature {fm.temperature && fm.temperature.toFixed(2)}. The OCR's most frequent confusions, learned:
                             {' '}{(m.noisy_channel.top_confusions || []).slice(0, 8).map(x => `${x.true}→${x.read_as} ${pbPct(x.p)}`).join(', ')}</div>
                     </div>
                 </div></div>
@@ -836,7 +850,7 @@ function AlgorithmPage() {
                 </div></div>}
 
             <div className="card" style={{ marginTop: 16 }}><div className="card-header">7. Scaling the join: PPJoin (lecture p55-60)</div>
-                <div className="card-body pb-text">Every test capture against every registered plate on bigram Jaccard &ge; {m.ppjoin.threshold}: {m.ppjoin.verified} pairs verified instead of {m.ppjoin.pairs_all}
+                <div className="card-body pb-text">Every capture of a registered vehicle against every registered plate on bigram Jaccard &ge; {m.ppjoin.threshold}: {m.ppjoin.verified} pairs verified instead of {m.ppjoin.pairs_all}
                     ({pbPct(m.ppjoin.reduction_ratio, 2)} pruned by prefix and position filtering), the same {m.ppjoin.matches} matches as nested loops ({String(m.ppjoin.same_answer_as_nested_loops)}),
                     in {m.ppjoin.seconds}s against {m.ppjoin.nested_loop_seconds}s.</div></div>
         </div>
