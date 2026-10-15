@@ -150,7 +150,9 @@ function PBEvidence({ c }) {
 }
 
 function PBMatchResult({ res, onNavigate, toast, onReverse }) {
+    const [all, setAll] = React.useState(false);
     if (!res) return null;
+    const shown = all ? (res.candidates || []) : (res.candidates || []).slice(0, 5);
     const best = res.candidates && res.candidates[0];
     const bands = res.bands || {};
     let headline;
@@ -182,12 +184,12 @@ function PBMatchResult({ res, onNavigate, toast, onReverse }) {
                 <table className="data-table">
                     <thead><tr><th>#</th><th>Registered vehicle</th><th style={{ width: 150 }}>Probability</th><th>Why</th><th></th></tr></thead>
                     <tbody>
-                        {(res.candidates || []).map(c => (
+                        {shown.map(c => (
                             <tr key={c.plate} className={c.plate === res.best ? 'pb-best' : ''}>
                                 <td>{c.rank}</td>
                                 <td><span className="mono" style={{ fontWeight: 600 }}>{c.plate}</span>
                                     {c.registered && <div className="pb-sub">{[c.registered.colour, c.registered.make, c.registered.model].filter(Boolean).join(' ')}
-                                        {c.registered.owner ? ` · ${c.registered.owner}` : ''}{c.sightings ? ` · ${c.sightings} sightings` : ''}</div>}
+                                        {c.registered.owner ? ` · ${c.registered.owner}` : ''}{c.sightings ? ` · ${c.sightings} sighting${c.sightings === 1 ? '' : 's'}` : ''}</div>}
                                 </td>
                                 <td><PBProb p={c.probability} /></td>
                                 <td><PBEvidence c={c} /></td>
@@ -205,6 +207,9 @@ function PBMatchResult({ res, onNavigate, toast, onReverse }) {
                         </tr>
                     </tbody>
                 </table>
+                {(res.candidates || []).length > 5 && (
+                    <button className="btn btn-ghost btn-sm" style={{ marginTop: 6 }} onClick={() => setAll(!all)}>
+                        {all ? 'Show the top 5' : `Show all ${res.candidates.length} scored vehicles`}</button>)}
                 <div className="pb-sub" style={{ marginTop: 8 }}>
                     Probabilities from a conditional logit over the candidates plus "none", calibrated on held-out vehicles.
                     Bands: decide automatically at {pbPct(bands.auto, 0)} or more; abstain when P(none) reaches {pbPct(bands.abstain_if_none, 0)}; review in between.
@@ -236,15 +241,17 @@ function PBOcrPasses({ ocr }) {
 function PBReverseLookup({ plate, onNavigate, toast, onClose }) {
     const [reads, setReads] = React.useState(null);
     const [records, setRecords] = React.useState(null);
+    const box = React.useRef(null);
     React.useEffect(() => {
         if (!plate) return;
         setReads(null); setRecords(null);
+        if (box.current && onClose) box.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
         pbApi(`/api/v2/match/vehicle/${encodeURIComponent(plate)}/reads`).then(setReads).catch(e => toast(e.message, 'error'));
         pbApi(`/api/v2/match/vehicle/${encodeURIComponent(plate)}/records`).then(setRecords).catch(() => {});
     }, [plate]);
     if (!plate) return null;
     return (
-        <div className="card" style={{ marginTop: 16 }}>
+        <div className="card" style={{ marginTop: 16 }} ref={box}>
             <div className="card-header">
                 <span>Everything that may name <span className="mono">{plate}</span></span>
                 {onClose && <button className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>}
@@ -320,9 +327,8 @@ function PlateMatchPage({ onNavigate, toast }) {
     };
     const loadFrame = async () => {
         try {
-            const reads = await pbApi(`/api/v2/camera/reads?limit=500&q=`);
-            const r = reads.reads.find(x => String(x.sighting_id) === String(readId) || String(x._key) === String(readId));
-            if (!r || !r.sighting_image) { toast('That read has no stored image', 'error'); return; }
+            const r = await pbApi(`/api/v2/camera/read/${encodeURIComponent(readId)}`);
+            if (!r.sighting_image) { toast('That read has no stored image', 'error'); return; }
             setImage(await pbUrlToDataUrl(`/${r.sighting_image}`));
             setCtx({ colour: r.colour && r.colour !== 'UNKNOWN' ? r.colour : null, make: r.make && r.make !== 'UNKNOWN' ? r.make : null,
                      model: r.model && r.model !== 'UNKNOWN' ? r.model : null, type: r.vehicle_category && r.vehicle_category !== 'UNKNOWN' ? r.vehicle_category : null });
@@ -402,8 +408,24 @@ function PBChanges({ changes }) {
     );
 }
 
+function PBIssueEvidence({ ev }) {
+    const c = (ev.candidates || [])[0];
+    if (!c || !c.evidence) return null;
+    const e = c.evidence;
+    return (
+        <div className="pb-sub" style={{ marginTop: 4 }}>
+            best match <span className="mono">{c.plate}</span>{' · '}
+            plate {(e.plate && e.plate.ops && e.plate.ops.length) ? e.plate.ops.slice(0, 3).join(', ') : 'exact'}
+            {e.colour && e.colour.verdict !== 'no evidence' ? ` · colour ${e.colour.verdict}` : ''}
+            {e.model && e.model.verdict !== 'no evidence' ? ` · model: ${e.model.verdict}` : ''}
+            {ev.none_probability !== undefined ? ` · P(none) ${pbPct(ev.none_probability)}` : ''}
+        </div>
+    );
+}
+
 function PBIssue({ issue, onApply, onChoose, busy }) {
     const ev = issue.evidence || {};
+    const firstChoice = (issue.options || []).find(o => o.id !== 'keep');
     return (
         <div className={`pb-issue pb-issue-${issue.decision.toLowerCase()}`}>
             <div className="pb-issue-head">
@@ -418,16 +440,21 @@ function PBIssue({ issue, onApply, onChoose, busy }) {
                 {ev.frame && <PBFrame src={ev.frame} height={44} />}
                 <div style={{ flex: 1 }}>
                     <div className="pb-expl">{issue.explanation}</div>
+                    {issue.source === 'camera' && issue.decision === 'REVIEW' && <PBIssueEvidence ev={ev} />}
                     <PBChanges changes={issue.changes} />
                     {issue.op === 'delete' && <div className="pb-changes"><span className="pb-k">action</span> delete this record</div>}
+                    {issue.decision === 'REVIEW' && (
+                        <div className="pb-options">
+                            {(issue.options || []).map(o => (
+                                <button key={o.id} disabled={busy}
+                                        className={`btn btn-sm ${o === firstChoice ? 'btn-primary' : (o.id === 'keep' ? 'btn-ghost' : 'btn-outline')}`}
+                                        title={o.probability !== undefined && o.probability !== null ? `P = ${pbPct(o.probability)}` : ''}
+                                        onClick={() => onChoose(issue.id, o.id)}>{o.label}{o.probability ? ` (${pbPct(o.probability, 0)})` : ''}</button>))}
+                        </div>)}
                 </div>
                 <div className="pb-actions">
                     {issue.decision === 'AUTO' && (issue.changes.length > 0 || issue.op === 'delete') &&
                         <button className="btn btn-success btn-sm" disabled={busy} onClick={() => onApply(issue.id)}>Apply</button>}
-                    {issue.decision === 'REVIEW' && (issue.options || []).map(o => (
-                        <button key={o.id} className={`btn btn-sm ${o.id === 'keep' ? 'btn-ghost' : 'btn-outline'}`} disabled={busy}
-                                title={o.probability !== undefined && o.probability !== null ? `P = ${pbPct(o.probability)}` : ''}
-                                onClick={() => onChoose(issue.id, o.id)}>{o.label}{o.probability ? ` (${pbPct(o.probability, 0)})` : ''}</button>))}
                     {issue.decision === 'FINDING' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => onChoose(issue.id, 'keep')}>Acknowledge</button>}
                 </div>
             </div>
@@ -475,6 +502,20 @@ function DataQualityPage({ onNavigate, toast }) {
         try { const r = await pbApi(`/api/v2/quality/review/${id}`, { option }); after(r, 'Decision recorded'); await load(); }
         catch (e) { toast(e.message, 'error'); setBusy(false); }
     };
+    const [confirmBulk, setConfirmBulk] = React.useState(false);
+    const acceptTop = async () => {
+        setConfirmBulk(false); setBusy(true);
+        const reviews = (scan ? scan.issues : []).filter(i => i.decision === 'REVIEW');
+        let ok = 0, failed = 0;
+        for (const i of reviews) {
+            const first = (i.options || []).find(o => o.id !== 'keep');
+            if (!first) continue;
+            try { const r = await pbApi(`/api/v2/quality/review/${i.id}`, { option: first.id, note: 'accepted the top suggestion in bulk' }); r.ok === false ? failed++ : ok++; }
+            catch (e) { failed++; }
+        }
+        toast(`${ok} reviews accepted${failed ? `, ${failed} failed` : ''}`, failed ? 'error' : 'success');
+        await load();
+    };
     const undo = async cid => {
         try { const r = await pbApi(`/api/v2/quality/undo/${cid}`, {}); after(r, `Change ${cid} undone`); loadLog(); load(); }
         catch (e) { toast(e.message, 'error'); }
@@ -512,6 +553,8 @@ function DataQualityPage({ onNavigate, toast }) {
             <div className="filter-bar" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
                 <button className="btn btn-primary" onClick={load} disabled={busy}>{busy ? 'Working...' : 'Scan again'}</button>
                 <button className="btn btn-success" onClick={applyAll} disabled={busy || !s || !s.auto_fixable}>Apply all {s ? s.auto_fixable : ''} automatic fixes</button>
+                <button className="btn btn-outline" onClick={() => setConfirmBulk(true)} disabled={busy || !s || !s.needs_review}
+                        title="After looking through the review cards: take the highlighted suggestion on each">Accept every highlighted suggestion ({s ? s.needs_review : 0})</button>
                 <span style={{ flex: 1 }}></span>
                 <button className={`nav-btn ${tab === 'issues' ? 'active' : ''}`} onClick={() => setTab('issues')}>Issues</button>
                 <button className={`nav-btn ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>Audit log</button>
@@ -542,6 +585,18 @@ function DataQualityPage({ onNavigate, toast }) {
                     {issues.length > shown && <button className="btn btn-ghost" onClick={() => setShown(shown + 100)}>Show more ({issues.length - shown} left)</button>}
                 </>
             )}
+            {confirmBulk && (
+                <div className="modal-overlay" onClick={() => setConfirmBulk(false)}>
+                    <div className="modal" onClick={e => e.stopPropagation()}>
+                        <h3>Accept {s.needs_review} suggestions?</h3>
+                        <p>Each review card's highlighted option (the most probable vehicle, or the suggested fix) is recorded as a person's decision.
+                           Only do this after reading the cards; anything can be undone from the audit log.</p>
+                        <div className="modal-actions">
+                            <button className="btn btn-outline" onClick={() => setConfirmBulk(false)}>Cancel</button>
+                            <button className="btn btn-primary" onClick={acceptTop}>Accept</button>
+                        </div>
+                    </div>
+                </div>)}
             {tab === 'log' && (
                 log === null ? <div className="loading-text"><span className="spinner"></span>Loading...</div> : (
                     <div className="card"><div className="card-body" style={{ padding: 0 }}>
@@ -829,7 +884,7 @@ function VibePage() {
                         <div className="card-header" style={{ cursor: 'pointer' }} onClick={() => toggle(s.step)}>
                             <span>{title}</span>
                             <span className="pb-sub">{s.generated.length ? `generated ${s.generated.map(g => g.hash).join(', ')}` : ''}
-                                {s.reviewed.length ? ` · ${s.reviewed.length} reviewed change${s.reviewed.length > 1 ? 's' : ''}` : (s.generated.length ? ' · no changes needed' : '')}
+                                {s.reviewed.length ? ` · ${s.reviewed.length} reviewed change${s.reviewed.length > 1 ? 's' : ''}` : (s.generated.length ? ' · no fix needed at review' : '')}
                                 {(s.files || []).length ? ` · ${changed.length}/${s.files.length} files differ from generated` : ''} {open[s.step] ? '▴' : '▾'}</span>
                         </div>
                         {open[s.step] && (
@@ -875,7 +930,10 @@ function PBVehicleExtras({ d, onNavigate, toast }) {
         <>
             {dym && (
                 <div className="card card-full">
-                    <div className="card-header">No register holds this plate. Did you mean... <PBDecision d={dym.decision} /></div>
+                    <div className="card-header">
+                        <span>No register holds this plate. Did you mean... <PBDecision d={dym.decision} /></span>
+                        {dym.from_read && <span className="pb-sub">judged from camera read {dym.from_read}: its OCR passes and what the camera saw</span>}
+                    </div>
                     <div className="card-body" style={{ padding: 0 }}>
                         <table className="data-table"><thead><tr><th>Registered vehicle</th><th>Probability</th><th></th></tr></thead>
                             <tbody>{dym.candidates.map(c => (

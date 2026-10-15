@@ -891,7 +891,10 @@ body {
 /* ================================================================
    Part B
    ================================================================ */
-.header-nav { flex-wrap: wrap; row-gap: 4px; }
+.header-inner { height: auto; min-height: 60px; flex-wrap: wrap; row-gap: 6px; padding-top: 10px; padding-bottom: 10px; }
+.header-brand { display: flex; align-items: baseline; white-space: nowrap; }
+.header-nav { flex-wrap: wrap; row-gap: 4px; flex-basis: 100%; justify-content: flex-start; }
+.nav-btn { padding: 6px 12px; }
 .nav-btn.nav-partb { color: var(--purple); }
 .nav-btn.nav-partb.active { color: var(--text-primary); }
 .pb-sub { font-size: 0.76rem; color: var(--text-secondary); }
@@ -934,3 +937,5 @@ body {
 .pb-d-hunk { color: var(--purple); }
 .pb-d-file { color: var(--text-secondary); font-weight: 600; }
 @media (max-width: 900px) { .pb-ctx { grid-template-columns: repeat(2, 1fr); } .pb-issue-body { flex-direction: column; } }
+.pb-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pb-options .btn { white-space: nowrap; }

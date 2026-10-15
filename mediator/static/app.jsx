@@ -1582,7 +1582,7 @@ function App() {
                 <div className="header-inner">
                     <div className="header-brand" style={{ cursor: 'pointer' }} onClick={() => navigate('dashboard')}>
                         <h1><span>MoT</span> Vehicle Status</h1>
-                        <span className="header-subtitle">GAV Mediator &mdash; Part B: integration under uncertainty</span>
+                        <span className="header-subtitle">GAV Mediator &mdash; Part B</span>
                     </div>
                     <nav className="header-nav">
                         {tabs.map(t => (
