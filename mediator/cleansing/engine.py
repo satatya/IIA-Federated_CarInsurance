@@ -130,7 +130,16 @@ def styled(mark: str, style: str) -> str:
 
 
 def _vehicle_text(make, model) -> str:
-    return " ".join(x for x in (make, model) if x) or "unknown vehicle"
+    return " ".join(x for x in (make, model) if x and str(x).upper() != "UNKNOWN") or "unknown vehicle"
+
+
+def _a(text: str) -> str:
+    """'a' or 'an' before a word, for the explanations a person reads aloud."""
+    return f"an {text}" if str(text)[:1].upper() in "AEIOU" else f"a {text}"
+
+
+def _n(count: int, noun: str, plural: str = None) -> str:
+    return f"{count} {noun if count == 1 else (plural or noun + 's')}"
 
 
 # ======================================================================
@@ -518,8 +527,8 @@ class CleansingEngine:
             evidence["clone"] = d["clone"]
         if d["decision"] == REVIEW and d.get("clone"):
             c = d["clone"]
-            why = (f"Read {key} shows {d['mark']} on a {_vehicle_text(r.get('colour'), r.get('make'))}, "
-                   f"but {d['mark']} is registered to a {_vehicle_text(c['registered']['colour'], c['registered']['make'])}: "
+            why = (f"Read {key} shows {d['mark']} on {_a(_vehicle_text(r.get('colour'), r.get('make')))}, "
+                   f"but {d['mark']} is registered to {_a(_vehicle_text(c['registered']['colour'], c['registered']['make']))}: "
                    f"a cloned plate, or the camera misjudged the vehicle.")
             return self._issue("A3", "camera", key, "read", [], REVIEW, None, why, evidence,
                                options=d["options"], fingerprint=d["e"]["fp"], codes=d["codes"])
@@ -528,7 +537,7 @@ class CleansingEngine:
             n_close = sum(1 for c in res["candidates"] if c["probability"] >= 0.05)
             why = (f"Read {key} recorded '{d['rec_raw']}'. " +
                    (f"The best match, {top['plate']}, has probability {top['probability']:.2f} "
-                    f"({n_close} plausible vehicles), below the {res['bands']['auto']:.2f} needed to change "
+                    f"({_n(n_close, 'plausible vehicle')}), below the {res['bands']['auto']:.2f} needed to change "
                     f"the record automatically." if top else "No registered vehicle is close."))
             return self._issue(d["codes"][0], "camera", key, "read", [], REVIEW, d["probability"], why, evidence,
                                options=d["options"], fingerprint=d["e"]["fp"], codes=d["codes"])
@@ -550,11 +559,12 @@ class CleansingEngine:
             c = d["clone"]
             reg = c["registered"]
             j = c["impossible_journeys"]
-            why = (f"Read {key} shows {d['mark']} on a {seen}, but {d['mark']} is registered to a "
-                   f"{_vehicle_text(reg.get('colour'), _vehicle_text(reg.get('make'), reg.get('model')))}. " +
+            others = c['other_sightings_of_the_second_vehicle']
+            why = (f"Read {key} shows {d['mark']} on {_a(seen)}, but {d['mark']} is registered to "
+                   f"{_a(_vehicle_text(reg.get('colour'), _vehicle_text(reg.get('make'), reg.get('model'))))}. " +
                    (f"The plate was also seen {j[0]['km']} km away, an implied {j[0]['implied_kmh']} km/h. "
-                    if j else (f"{c['other_sightings_of_the_second_vehicle']} other sightings show the same "
-                               f"second vehicle. " if c['other_sightings_of_the_second_vehicle'] else "")) +
+                    if j else (f"{_n(others, 'other sighting')} {'shows' if others == 1 else 'show'} the same "
+                               f"second vehicle. " if others else "")) +
                    "Flagged as a suspected cloned plate and excluded from the vehicle's sightings.")
         elif d["want_status"] == UNREGISTERED:
             why = (f"Read {key} reads {d['mark']}, a valid plate that no register holds "
@@ -670,9 +680,11 @@ class CleansingEngine:
                         [{"attribute": "colour", "column": colour_col, "old": old, "new": cp["best"]}],
                         AUTO if auto else REVIEW, cp["posterior"],
                         f"{plate} is registered as {old}, but {len(cp['seen'])} camera sightings saw it "
-                        f"{', '.join(cp['seen'])}. Allowing for the camera's colour errors, P(now "
-                        f"{cp['best']}) = {cp['posterior']:.2f}: the vehicle was repainted and the register "
-                        f"was not updated.",
+                        f"{', '.join(cp['seen'])}" + (f", and the police record says {', '.join(cp['police'])}"
+                                                       if cp.get('police') else "") +
+                        f". Allowing for the camera's colour errors, P(it is {cp['best']}) = "
+                        f"{cp['posterior']:.2f}: the register's colour is out of date (a repaint) or was "
+                        f"entered wrongly.",
                         {"posterior": cp, "sightings": [{"read": x["_key"], "colour": x.get("colour"),
                                                          "frame": x.get("sighting_image")}
                                                         for x in self.attribution.get(plate, [])]},
@@ -779,7 +791,7 @@ class CleansingEngine:
               "camera_support_record": support_rec}
         if support_rec > support_reg:
             return self._issue("A8", source, r["_key"], "description", [], REVIEW, None,
-                               f"'{desc}' names a {_vehicle_text(*rec_mm)}, the register a {_vehicle_text(*reg_mm)}, "
+                               f"'{desc}' names {_a(_vehicle_text(*rec_mm))}, the register {_a(_vehicle_text(*reg_mm))}, "
                                f"and {support_rec} camera sightings side with '{desc}'. The register may be wrong.",
                                ev, fingerprint=_row_fp(r),
                                options=[{"id": "apply", "label": f"Use the register's {want}",
@@ -789,7 +801,7 @@ class CleansingEngine:
         cams = f" and {support_reg} camera sightings confirm it" if support_reg else ""
         return self._issue("A8", source, r["_key"], "description",
                            [{"attribute": "vehicle_description", "column": col, "old": desc, "new": want}],
-                           AUTO, None, f"'{desc}' names a {_vehicle_text(*rec_mm)}, but {plate} is registered as a "
+                           AUTO, None, f"'{desc}' names {_a(_vehicle_text(*rec_mm))}, but {plate} is registered as "
                                        f"{_vehicle_text(*reg_mm)}{cams}.", ev, fingerprint=_row_fp(r))
 
     def _insurance(self, decisions) -> List[Dict]:
@@ -976,26 +988,48 @@ class CleansingEngine:
         except Exception as exc:                                    # noqa: BLE001
             return {"ok": False, "issue": issue["id"], "error": f"{type(exc).__name__}: {exc}"}
 
-    def apply(self, issue_ids: Optional[List[str]] = None) -> Dict:
-        """Apply the given AUTO issues, or every AUTO issue when none are named."""
+    def apply(self, issue_ids: Optional[List[str]] = None, rounds: int = 3) -> Dict:
+        """
+        Apply the named AUTO issues, or every AUTO issue when none are named.
+
+        Applying all of them repeats until nothing new appears. A fix can reveal
+        the next one: a policy's corrected plate links it to a registered
+        vehicle, and only then can its holder's name be compared with the keeper's.
+        """
         with self._lock:
             if self.last is None:
                 self.scan()
-            pool = self.last["issues"]
-            todo = [i for i in pool if i["decision"] == AUTO and i["changes"] or (i["decision"] == AUTO and i["op"] == "delete")]
-            if issue_ids:
-                wanted = set(issue_ids)
-                todo = [i for i in pool if i["id"] in wanted and (i["changes"] or i["op"] == "delete")]
 
             def order(i):
                 pk = self.gw.primary_key(i["source"])
                 changes_key = any(c["column"] == pk for c in i["changes"])
                 return (0 if i["op"] == "delete" else (2 if changes_key else 1))
-            results = [self._write(i, i["op"], i["changes"], "auto") for i in sorted(todo, key=order)]
-            after = self.scan()
+
+            results, attempted = [], set()
+            for _ in range(1 if issue_ids else rounds):
+                pool = self.last["issues"]
+                if issue_ids:
+                    wanted = set(issue_ids)
+                    named = [i for i in pool if i["id"] in wanted]
+                    for i in named:
+                        if i["decision"] != AUTO:
+                            results.append({"ok": False, "issue": i["id"],
+                                            "error": "this one needs a person's decision: choose one of its options"})
+                    missing = wanted - {i["id"] for i in named}
+                    results += [{"ok": False, "issue": m, "error": "no longer open (re-scan)"} for m in missing]
+                    todo = [i for i in named if i["decision"] == AUTO and (i["changes"] or i["op"] == "delete")]
+                else:
+                    todo = [i for i in pool if i["decision"] == AUTO and (i["changes"] or i["op"] == "delete")
+                            and i["id"] not in attempted]
+                if not todo:
+                    break
+                for i in sorted(todo, key=order):
+                    attempted.add(i["id"])
+                    results.append(self._write(i, i["op"], i["changes"], "auto"))
+                self.scan()
             return {"applied": sum(1 for r in results if r["ok"]),
                     "failed": [r for r in results if not r["ok"]],
-                    "summary_after": after["summary"]}
+                    "summary_after": self.last["summary"]}
 
     def review(self, issue_id: str, option_id: str, note: str = "") -> Dict:
         with self._lock:
