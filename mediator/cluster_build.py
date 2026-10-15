@@ -86,7 +86,7 @@ def _row_count(db_path: str, table: str) -> int:
         con.close()
 
 
-def rebuild_match_dataset(match_reads: int = 3000, workers: int = 2):
+def rebuild_match_dataset(match_reads: int = 4000, workers: int = 2):
     """Re-render only the matcher's labelled captures, from the fleet in ground_truth.json.
 
     The agency databases are untouched, so no bundle needs resending. The
@@ -110,7 +110,7 @@ def rebuild_match_dataset(match_reads: int = 3000, workers: int = 2):
 
 
 def build(num_vehicles: int = 1000, local=DEFAULT_LOCAL, dist_dir: str = "dist",
-          match_reads: int = 3000, workers: int = 2, skip_train: bool = False):
+          match_reads: int = 4000, workers: int = 2, skip_train: bool = False):
     sys.path.insert(0, HERE)
     import data_generator
 
@@ -251,7 +251,7 @@ if __name__ == "__main__":
                     choices=list(NODES),
                     help="sources to keep on this machine (default: camera mot)")
     ap.add_argument("--dist", default="dist")
-    ap.add_argument("--match-reads", type=int, default=3000)
+    ap.add_argument("--match-reads", type=int, default=4000)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--skip-train", action="store_true")
     ap.add_argument("--match-only", action="store_true",

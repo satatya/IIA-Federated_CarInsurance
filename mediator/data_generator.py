@@ -683,13 +683,61 @@ def generate(num_vehicles=1000, db_dir=".", frames_dir=None, seed=20251014,
 # Labelled captures for training and evaluating the matcher
 # ======================================================================
 
-def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=None,
-                           unregistered_share=0.15, twin_share=0.15, near_miss_share=0.6):
+JUNK_SIGNS = ["TAXI", "IND", "POLICE", "ON DUTY", "HSRP", "ON TEST", "SCHOOL BUS", "AMBULANCE"]
+
+
+def _junk_text(rng) -> str:
+    """Something a plate reader reads that is not a registration plate."""
+    kind = rng.random()
+    if kind < 0.45:
+        return rng.choice(JUNK_SIGNS)
+    if kind < 0.70:
+        # a partial plate: the frame cut it off
+        state = _weighted(rng, STATE_WEIGHTS)
+        return f"{state}{rng.randint(1, 20)}{rng.choice(SERIES_LETTERS)}"
+    if kind < 0.85:
+        # plate-shaped, but no Indian state issues it
+        bad = rng.choice(["XX", "ZZ", "QQ", "AA", "IN", "BH"])
+        return f"{bad}{rng.randint(1, 99):02d}{''.join(rng.choices(SERIES_LETTERS, k=2))}{rng.randint(1, 9999):04d}"
+    return "".join(rng.choices(string.ascii_uppercase + string.digits, k=rng.randint(4, 7)))
+
+
+def _fleet_neighbour(rng, mark, used):
+    """The next vehicles of a fleet: same series, a nearby number."""
+    parts = plate_text.parse(mark)
+    if not parts:
+        return None
+    state, district, series, number = parts
+    for _ in range(20):
+        n = int(number) + rng.choice([-1, 1]) * rng.randint(1, 9)
+        if 1 <= n <= 9999:
+            cand = f"{state}{district}{series}{n:04d}"
+            if cand not in used and plate_text.is_valid(cand):
+                return cand
+    return None
+
+
+def generate_match_dataset(fleet, n_reads=4000, seed=99, workers=2, frames_dir=None,
+                           unregistered_share=0.15, twin_share=0.15, near_miss_share=0.6,
+                           fleet_share=0.35, junk_share=0.03):
     """
     Captures that never enter an agency database. Each knows its true vehicle,
     so the matcher can be trained on one set of vehicles and tested on another.
     Vehicles with a near-twin plate are over-sampled (`twin_share`), because
     they are where plate evidence alone runs out.
+
+    Unregistered vehicles come in three kinds, because each fails a matcher in
+    a different way:
+
+    - a plate far from every registered one;
+    - a near miss: one or two edits from a registered plate, on any vehicle;
+    - a fleet neighbour (`fleet_share` of the near misses): the same series and
+      a nearby number, on the same model and usually the same colour, as a
+      company's or a taxi operator's vehicles are. The camera's view agrees
+      with the registered neighbour, so only the plate can separate them.
+
+    A few captures (`junk_share`) read something that is not a plate at all:
+    TAXI, POLICE, a plate cut off by the frame, a plate no state issues.
     """
     rng = random.Random(seed)
     used = set(fleet)
@@ -698,21 +746,42 @@ def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=N
     quality_mix = {"good": 0.25, "fair": 0.25, "poor": 0.30, "bad": 0.20}
     items, jobs = [], []
     for i in range(1, n_reads + 1):
-        if rng.random() < unregistered_share:
-            m = None
-            if rng.random() < near_miss_share:
-                # a near miss: an unregistered plate one or two edits from a registered
-                # one, which a matcher must not attribute just because it is close
-                for _ in range(20):
-                    cand, _k = _typo_plate(rng, rng.choice(plates), used)
-                    if cand and plate_text.is_valid(cand) and cand not in used:
-                        m = cand
-                        used.add(m)
-                        break
-            m = m or _mint_plate(rng, used)
-            make, model, body, trims, _ = _pick_model(rng)
+        kind, text = "registered", None
+        r = rng.random()
+        if r < junk_share:
+            kind = "junk"
+            text = _junk_text(rng)
+            m = plate_text.normalise(text) or text
+            make, model, body, _trims, _ = _pick_model(rng)
             fam, _ = _pick_colour(rng, body)
             v = {"make": make, "model": model, "body_type": body, "colour": fam}
+            registered = False
+        elif r < junk_share + unregistered_share:
+            kind, m, v = "unregistered", None, None
+            if rng.random() < near_miss_share:
+                if rng.random() < fleet_share:
+                    near = rng.choice(plates)
+                    m = _fleet_neighbour(rng, near, used)
+                    if m:
+                        kind = "fleet_neighbour"
+                        n = fleet[near]
+                        v = {"make": n["make"], "model": n["model"], "body_type": n["body_type"],
+                             "colour": n["colour"] if rng.random() < 0.7 else _pick_colour(rng, n["body_type"])[0],
+                             "near": near}
+                if not m:
+                    # a near miss: an unregistered plate one or two edits from a registered
+                    # one, which a matcher must not attribute just because it is close
+                    for _ in range(20):
+                        cand, _k = _typo_plate(rng, rng.choice(plates), used)
+                        if cand and plate_text.is_valid(cand) and cand not in used:
+                            m, kind = cand, "near_miss"
+                            break
+            m = m or _mint_plate(rng, used)
+            used.add(m)
+            if v is None:
+                make, model, body, trims, _ = _pick_model(rng)
+                fam, _ = _pick_colour(rng, body)
+                v = {"make": make, "model": model, "body_type": body, "colour": fam}
             registered = False
         else:
             m = rng.choice(twin_plates if (twin_plates and rng.random() < twin_share) else plates)
@@ -720,9 +789,10 @@ def generate_match_dataset(fleet, n_reads=3000, seed=99, workers=2, frames_dir=N
             registered = v.get("registered", True)
         q = _weighted(rng, quality_mix)
         colour, make, model, vtype = _camera_classifier(rng, v["make"], v["model"], v["body_type"], v["colour"])
-        items.append({"id": i, "true_plate": m, "registered": registered, "quality": q,
-                      "seen_colour": colour, "seen_make": make, "seen_model": model, "seen_type": vtype})
-        jobs.append({"id": i, "text": m, "quality": q, "seed": seed * 13 + i,
+        items.append({"id": i, "true_plate": m, "registered": registered, "kind": kind, "quality": q,
+                      "seen_colour": colour, "seen_make": make, "seen_model": model, "seen_type": vtype,
+                      **({"near": v["near"]} if v.get("near") else {})})
+        jobs.append({"id": i, "text": text or m, "quality": q, "seed": seed * 13 + i,
                      "frame": None if frames_dir is None else f"M{i:06d}.jpg"})
     results = _ocr_jobs(jobs, frames_dir, workers)
     for it in items:
