@@ -18,6 +18,7 @@ on each assembled region.
 """
 from __future__ import annotations
 
+import itertools
 import threading
 import time
 from typing import Dict, List, Optional, Tuple
@@ -169,14 +170,32 @@ def _plausible_length(norm: Optional[str]) -> float:
     return 1.0 if 8 <= len(norm) <= 11 else 0.15
 
 
-def _read_rows(img: Image.Image, rows) -> Tuple[str, float]:
-    """Recognise each row of a two-row plate separately, then join top to bottom."""
-    texts, confs = [], []
+def _read_rows(img: Image.Image, rows) -> Tuple[str, float, List[Tuple[int, int, int, int]]]:
+    """
+    Recognise each row of a two-row plate separately, then join top to bottom.
+
+    Each row is read from the detector's box and from a widened one, because a
+    large font's outer characters fall outside the box (the 9 of "KA 19" on a
+    square plate). The pair whose joined reading best fits the plate grammar is
+    kept; a widened box that swallows the IND badge loses on grammar.
+    """
+    reads = []
     for row in rows:
-        t, c = read_crop(img.crop(_region(row, img)))
-        texts.append(t)
-        confs.append(c)
-    return " ".join(texts), (min(confs) if confs else 0.0)
+        opts = []
+        for grow in (0.0, 0.6):
+            box = _region(row, img, grow=grow)
+            t, c = read_crop(img.crop(box))
+            opts.append((t, c, box))
+        reads.append(opts)
+    best = None
+    for combo in itertools.product(*reads):
+        text = " ".join(t for t, _, _ in combo)
+        conf = min(c for _, c, _ in combo)
+        norm = plate_text.normalise(text)
+        score = _grammar_fit(norm) * _plausible_length(norm) + 0.5 * conf
+        if best is None or score > best[0]:
+            best = (score, text, conf, [b for _, _, b in combo])
+    return best[1], best[2], best[3]
 
 
 def read_image(img: Image.Image) -> Dict:
@@ -217,8 +236,10 @@ def _read_image_once(img: Image.Image) -> Dict:
             box = _region(rows[0], img, grow=0.0 if kind == "line" else 0.6)
             text, conf = read_crop(img.crop(box))
         else:
-            box = _region(rows[0] + rows[1], img)
-            text, conf = _read_rows(img, rows)
+            text, conf, row_boxes = _read_rows(img, rows)
+            box = (min(b[0] for b in row_boxes), min(b[1] for b in row_boxes),
+                   max(b[2] for b in row_boxes), max(b[3] for b in row_boxes))
+            rows = row_boxes
         norm = plate_text.normalise(text)
         fit = _grammar_fit(norm) * _plausible_length(norm)
         passes.append({"pass": f"detect:{kind}", "text": text, "normalised": norm,
@@ -232,12 +253,11 @@ def _read_image_once(img: Image.Image) -> Dict:
         best = ("whole", None, (0, 0, img.width, img.height))
     kind, rows, box = best
     if kind == "two-row":
-        # enhancement passes, row by row
+        # enhancement passes, row by row, over the row boxes that read best
         for name, variant in _variants(img):
             scale = variant.width / img.width
             texts = []
-            for row in rows:
-                rx0, ry0, rx1, ry1 = _region(row, img)
+            for rx0, ry0, rx1, ry1 in rows:
                 texts.append(read_crop(variant.crop((int(rx0 * scale), int(ry0 * scale),
                                                      int(rx1 * scale), int(ry1 * scale))))[0])
             text = " ".join(texts)
