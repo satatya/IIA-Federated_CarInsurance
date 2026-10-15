@@ -138,6 +138,11 @@ def _a(text: str) -> str:
     return f"an {text}" if str(text)[:1].upper() in "AEIOU" else f"a {text}"
 
 
+def _pr(p: float, band: float) -> str:
+    """A probability printed precisely enough not to look equal to the band it missed (0.977, not 0.98)."""
+    return f"{p:.2f}" if f"{p:.2f}" != f"{band:.2f}" else f"{p:.3f}"
+
+
 def _n(count: int, noun: str, plural: str = None) -> str:
     return f"{count} {noun if count == 1 else (plural or noun + 's')}"
 
@@ -602,7 +607,7 @@ class CleansingEngine:
             top = res["candidates"][0] if res["candidates"] else None
             n_close = sum(1 for c in res["candidates"] if c["probability"] >= 0.05)
             why = (f"Read {key} recorded '{d['rec_raw']}'. " +
-                   (f"The best match, {top['plate']}, has probability {top['probability']:.2f} "
+                   (f"The best match, {top['plate']}, has probability {_pr(top['probability'], res['bands']['auto'])} "
                     f"({_n(n_close, 'plausible vehicle')}), below the {res['bands']['auto']:.2f} needed to change "
                     f"the record automatically." if top else "No registered vehicle is close."))
             return self._issue(d["codes"][0], "camera", key, "read", [], REVIEW, d["probability"], why, evidence,
