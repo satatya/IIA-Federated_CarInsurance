@@ -1206,6 +1206,21 @@ def write_markdown(r):
     add("| Feature | Weight |\n|---|---|")
     for w in fm["weights"]:
         add(f"| {w['feature']} | {w['weight']:+.3f} |")
+    add("\nLevenshtein, TF-IDF cosine and bigram Jaccard measure nearly the same thing, so their weights offset "
+        "each other and one can come out negative: only their combined effect is meaningful. What each group of "
+        "features adds is measured by the ablations in section 3 (b: the noisy channel alone; d: all string "
+        "measures; e and f: with context).\n")
+    wrong = r["combinations"]["f"].get("wrong_autos") or []
+    if wrong:
+        add(f"**Every wrong automatic attribution of the final model** ({len(wrong)} of "
+            f"{r['combinations']['f']['n']} test reads):\n")
+        add("| Capture | Kind | True plate | OCR passes | Camera saw | Attributed to | P |")
+        add("|---|---|---|---|---|---|---|")
+        for w in wrong:
+            add(f"| {w['capture']} | {w['kind'].replace('_', ' ')} | {w['true_plate']} | "
+                f"{', '.join(w['passes'])} | {' '.join(x for x in w['seen'] if x and x != 'UNKNOWN')} | "
+                f"{w['attributed_to']} | {w['p']} |")
+        add("")
     rr = r["record_repair"]
     add("\n## 6. Agency records whose plate matches no registered vehicle\n")
     add("| Records | Count | Auto-fixed correctly | Auto-fixed wrongly | Review, truth ranked first | Other review | "
