@@ -328,7 +328,7 @@ def write_markdown(r):
         L.append("Still open after review:\n")
         for i in r["final_open"]:
             L.append(f"- {i['code']} {i['source']} {i['key']}: {i['explanation']}")
-    with open(os.path.join(HERE, "models", "CLEANSING.md"), "w") as fh:
+    with open(os.path.join(HERE, "models", "CLEANSING.md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(L) + "\n")
 
 
