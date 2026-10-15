@@ -313,7 +313,7 @@ function PlateMatchPage({ onNavigate, toast }) {
     const run = async () => {
         setBusy(true); setRes(null);
         try {
-            const body = Object.assign({}, ctx);
+            const body = Object.assign({ top_n: 100 }, ctx);     // every scored vehicle; the table shows five
             const r = mode === 'text'
                 ? await pbApi('/api/v2/match/plate', Object.assign(body, { text }))
                 : await pbApi('/api/v2/match/image', Object.assign(body, { image_base64: image }));
