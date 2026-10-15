@@ -379,11 +379,30 @@ def vehicle(plate: str, as_of: Optional[str] = Query(
     view = mediator.query_vehicle(plate, as_of=as_of)
     if _partb is not None and _partb.ready:
         mark = view.get("canonical_mark")
+        known = (view.get("identity") or {}).get("known")
         # Part B: reads filed under a misread string that the matcher attributes here
         view["probable_sightings"] = _partb.probable_sightings(mark) if mark else []
-        if not (view.get("identity") or {}).get("known"):
+        if not known:
             # a plate no register holds: which registered vehicles might it be?
             view["did_you_mean"] = _partb.suggest(plate)
+        elif not view.get("sightings") and not as_of:
+            # Part A cannot assess a vehicle it never saw. Part B may have seen it under
+            # a misread plate: assess at that sighting, with its probability as the
+            # confidence. (Once cleansing corrects the read, the sighting is exact.)
+            decided = [r for r in view["probable_sightings"] if r.get("decision") == "AUTO" and r.get("best") == mark]
+            if decided:
+                best = max(decided, key=lambda r: r["time"] or "")
+                again = mediator.query_vehicle(mark, as_of=best["time"])
+                a = again["assessment"]
+                if a.get("outcome") != "INSUFFICIENT_EVIDENCE" or a.get("assessed_at"):
+                    a["confidence"] = round(float(best["probability"]) * float(a.get("confidence") or 1.0), 4)
+                    a["confidence_basis"] = (f"assessed at a sighting the Part B matcher attributes to this vehicle: "
+                                             f"read {best['read_id']} recorded '{best['recorded']}', "
+                                             f"P(this vehicle) = {best['probability']:.2f}")
+                    a["assessment_basis"] = "most recent probable sighting (Part B)"
+                    view["assessment"] = a
+                    view["assessed_with_probable_sighting"] = best
+                    view["flags"] = a.get("findings") or ([a["outcome"]] if a["outcome"] != "COMPLIANT" else [])
     return view
 
 
@@ -788,7 +807,7 @@ def v2_quality_review(issue_id: str, body: ReviewRequest):
 
 
 @app.get("/api/v2/quality/log")
-def v2_quality_log(limit: int = Query(200, ge=1, le=2000)):
+def v2_quality_log(limit: int = Query(200, ge=1, le=10000)):
     pb = _require_partb()
     return {"changes": pb.audit.changes(limit), "counts": pb.audit.counts()}
 
@@ -815,6 +834,14 @@ def v2_camera_insert(body: CameraReadIn):
                                      body.model, body.type, body.when)
     except Exception as exc:                                       # noqa: BLE001
         raise HTTPException(status_code=400, detail=f"{type(exc).__name__}: {exc}")
+
+
+@app.get("/api/v2/camera/read/{read_id}")
+def v2_camera_get(read_id: str):
+    row = _require_partb().camera_read(read_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"no camera read {read_id}")
+    return row
 
 
 @app.put("/api/v2/camera/read/{read_id}")

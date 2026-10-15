@@ -205,11 +205,22 @@ class PartB:
         return [r for r in reads if not r["exact"] and r["probability"] >= min_p]
 
     def suggest(self, query: str) -> Optional[Dict]:
-        """For a Part A query on a plate no register holds: the vehicles it may be."""
+        """For a Part A query on a plate no register holds: the vehicles it may be.
+
+        If cameras recorded this string, the read itself is the better evidence:
+        its OCR passes and what the camera saw, not just the typed letters."""
         if not self.ready:
             return None
-        res = self.match_plate(query, top_n=5)
+        mark = plate_text.normalise(query)
+        rows = [r for r in self.engine.tables.get("camera", [])
+                if mark and plate_text.normalise(r.get("vehicle_mark")) == mark]
+        if rows:
+            res = self._decorate(dict(self.engine.resolution(rows[0])["res"]))
+            res["from_read"] = rows[0]["_key"]
+        else:
+            res = self.match_plate(query, top_n=5)
         return {"decision": res["decision"], "best": res["best"], "none_probability": res["none_probability"],
+                "from_read": res.get("from_read"),
                 "candidates": [{"plate": c["plate"], "probability": c["probability"],
                                 "registered": c["registered"]} for c in res["candidates"][:5]]}
 
@@ -243,6 +254,13 @@ class PartB:
                     or q in (plate_text.normalise(r.get("raw_ocr_text")) or "")]
         rows.sort(key=lambda r: -int(r["_key"]) if str(r["_key"]).isdigit() else 0)
         return [{k: v for k, v in r.items() if k not in ("_row", "ocr_evidence")} for r in rows[:limit]]
+
+    def camera_read(self, read_id) -> Optional[Dict]:
+        self.ensure_fresh()
+        for r in self.engine.tables.get("camera", []):
+            if str(r["_key"]) == str(read_id):
+                return {k: v for k, v in r.items() if k != "_row"}
+        return None
 
     def insert_camera_read(self, text: Optional[str] = None, image_b64: Optional[str] = None,
                            place: Optional[str] = None, colour=None, make=None, model=None, vtype=None,
