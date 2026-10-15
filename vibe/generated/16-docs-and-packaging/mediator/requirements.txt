@@ -1,0 +1,21 @@
+# Mediator core. Installs in seconds and is all the system needs to run.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+SQLAlchemy>=2.0
+python-dotenv>=1.0
+requests>=2.31
+
+# Data generation (cluster_build.py / data_generator.py)
+Faker>=24.0
+
+# Schema matching. Levenshtein powers the lexical half and is the only hard
+# requirement: without sentence-transformers the matcher falls back to
+# lexical + type scoring, says so, and still scores 32/32 on this schema.
+Levenshtein>=0.25
+numpy>=1.26
+
+# Part B: images (camera frames, uploads) and the fast path for the string
+# measures (rapidfuzz computes exactly the lecture's edit distances, faster).
+Pillow>=10.0
+rapidfuzz>=3.0

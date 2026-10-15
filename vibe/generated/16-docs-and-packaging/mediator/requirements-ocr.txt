@@ -1,0 +1,7 @@
+# Part B: reading plates from images (the OCR engine, ONNX models included in
+# the wheel, no download at run time). The mediator laptop needs it for the
+# image search and for inserting camera reads from images; typed plates,
+# cleansing and everything else work without it.
+#
+#   pip install -r requirements-ocr.txt
+rapidocr_onnxruntime>=1.2

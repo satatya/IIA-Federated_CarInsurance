@@ -12,3 +12,4 @@ node/*.db
 *.zip
 mediator/models/match_dataset.json
 mediator/models/typed_queries.json
+mediator/pristine/

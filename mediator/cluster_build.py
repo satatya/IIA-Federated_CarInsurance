@@ -176,6 +176,8 @@ def repackage(local=DEFAULT_LOCAL, dist_dir: str = "dist"):
                              f"rebuild with python cluster_build.py instead")
     print(f"Re-packaging the node bundles of build {manifest['build_id']}")
     package_nodes(manifest, per_source, local, dist_dir)
+    import reset_demo                          # the state a practice run can be reset to
+    reset_demo.save()
 
 
 def rebuild_match_dataset(match_reads: int = 4000, workers: int = 2):

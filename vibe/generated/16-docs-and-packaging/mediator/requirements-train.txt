@@ -1,0 +1,6 @@
+# Only for re-training the matcher (python -m matching.train) or rebuilding the
+# data. The trained models are already in models/, so the demo does not need this.
+-r requirements.txt
+-r requirements-ocr.txt
+scipy>=1.10
+scikit-learn>=1.3

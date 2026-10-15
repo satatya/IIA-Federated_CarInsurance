@@ -4,6 +4,7 @@ cd /d "%~dp0"
 if not exist venv\Scripts\python.exe python -m venv venv
 call venv\Scripts\activate
 pip install -q --disable-pip-version-check -r requirements.txt
+pip install -q --disable-pip-version-check -r requirements-ocr.txt || echo  OCR not installed: typed plates and cleansing still work; image search needs it.
 if not exist .env (
   echo No .env found. Copying .env.example - edit it with your teammates' URLs.
   copy .env.example .env >nul
