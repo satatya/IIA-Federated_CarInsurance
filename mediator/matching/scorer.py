@@ -119,10 +119,41 @@ class ConditionalLogit:
         return e / e.sum()
 
     # ------------------------------------------------------------------
+    @staticmethod
+    def _pack(examples, mu, sd, gmu, gsd):
+        """
+        Pad every read's candidates into one array, so the likelihood of all
+        reads is a few matrix products instead of a Python loop:
+        X [reads x max candidates x d], a mask of real candidates, G [reads x k],
+        and each target as a column index (the last column is "none").
+        """
+        n = len(examples)
+        width = max([len(F) for F, _, _ in examples] + [0])
+        d, k = len(mu), len(gmu)
+        X = np.zeros((n, width, d))
+        mask = np.zeros((n, width), bool)
+        G = np.zeros((n, k))
+        T = np.zeros(n, int)
+        for r, (F, g, t) in enumerate(examples):
+            m = len(F)
+            if m:
+                X[r, :m] = (F - mu) / sd
+                mask[r, :m] = True
+            G[r] = (g - gmu) / gsd
+            T[r] = t if t < m else width
+        return X, mask, G, T
+
+    @staticmethod
+    def _log_probs(X, mask, G, w, b, temperature=1.0):
+        U = np.concatenate([np.where(mask, X @ w, -np.inf), (G @ b)[:, None]], axis=1) / temperature
+        top = U.max(1, keepdims=True)
+        return U - (top + np.log(np.exp(U - top).sum(1, keepdims=True)))
+
     def fit(self, examples: List[Tuple[np.ndarray, np.ndarray, int]]):
         """
         examples: (F [n_cand x d], g [k], target) where target is the index of
-        the true candidate, or n_cand for "none".
+        the true candidate, or n_cand for "none". Maximum likelihood with an L2
+        penalty on the standardised weights.
         """
         allF = np.vstack([F for F, _, _ in examples if len(F)])
         allG = np.vstack([g for _, g, _ in examples])
@@ -131,49 +162,51 @@ class ConditionalLogit:
         # the constant column must survive standardisation
         const = np.isclose(allG.std(0), 0)
         self.gmu[const], self.gsd[const] = 0.0, 1.0
-        data = [((F - self.mu) / self.sd, (g - self.gmu) / self.gsd, t) for F, g, t in examples]
-        d, k = len(self.w), len(self.b)
+        X, mask, G, T = self._pack(examples, self.mu, self.sd, self.gmu, self.gsd)
+        n, width, d = X.shape
+        k = G.shape[1]
+        rows = np.arange(n)
+        is_none = T == width
+        Xt = np.zeros((n, d))
+        Xt[~is_none] = X[rows[~is_none], T[~is_none]]
 
         def loss_grad(theta):
             w, b = theta[:d], theta[d:]
-            loss, gw, gb = 0.0, np.zeros(d), np.zeros(k)
-            for F, g, t in data:
-                u = np.concatenate([F @ w if len(F) else np.zeros(0), [g @ b]])
-                u = u - u.max()
-                p = np.exp(u)
-                p /= p.sum()
-                loss -= math.log(max(p[t], 1e-12))
-                if len(F):
-                    gw += F.T @ p[:-1]
-                gb += p[-1] * g
-                if t < len(F):
-                    gw -= F[t]
-                else:
-                    gb -= g
-            n = len(data)
-            loss = loss / n + self.l2 * (w @ w + b @ b)
-            return loss, np.concatenate([gw / n + 2 * self.l2 * w, gb / n + 2 * self.l2 * b])
+            logp = self._log_probs(X, mask, G, w, b)
+            p = np.exp(logp)
+            loss = -logp[rows, T].mean() + self.l2 * (w @ w + b @ b)
+            gw = (np.einsum("nc,ncd->d", p[:, :width], X) - Xt.sum(0)) / n
+            gb = (p[:, width] @ G - G[is_none].sum(0)) / n
+            return loss, np.concatenate([gw + 2 * self.l2 * w, gb + 2 * self.l2 * b])
 
         theta0 = np.zeros(d + k)
         try:
             from scipy.optimize import minimize
-            res = minimize(loss_grad, theta0, jac=True, method="L-BFGS-B", options={"maxiter": 400})
+            res = minimize(loss_grad, theta0, jac=True, method="L-BFGS-B", options={"maxiter": 1000})
             theta = res.x
         except ImportError:
             theta = theta0
-            for _ in range(600):
+            for _ in range(2000):
                 _, gr = loss_grad(theta)
                 theta -= 0.5 * gr
         self.w, self.b = theta[:d], theta[d:]
         return self
 
+    def nll(self, examples) -> float:
+        """Mean negative log-likelihood of the true answers (a proper scoring rule)."""
+        X, mask, G, T = self._pack(examples, self.mu, self.sd, self.gmu, self.gsd)
+        logp = self._log_probs(X, mask, G, self.w, self.b, self.temperature)
+        return float(-logp[np.arange(len(T)), T].mean())
+
     def fit_temperature(self, examples, min_t: float = 0.05):
+        """One temperature for all utilities, chosen by likelihood on held-out reads."""
+        X, mask, G, T = self._pack(examples, self.mu, self.sd, self.gmu, self.gsd)
+        rows = np.arange(len(T))
         best_t, best_nll = 1.0, float("inf")
         for t in np.exp(np.linspace(np.log(0.05), np.log(4.0), 60)):
             if t < min_t:
                 continue
-            self.temperature = t
-            nll = -sum(math.log(max(self.probabilities(F, g)[tgt], 1e-12)) for F, g, tgt in examples)
+            nll = float(-self._log_probs(X, mask, G, self.w, self.b, t)[rows, T].sum())
             if nll < best_nll:
                 best_t, best_nll = t, nll
         self.temperature = float(best_t)
