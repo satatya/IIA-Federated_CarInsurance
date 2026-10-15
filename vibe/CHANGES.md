@@ -183,6 +183,8 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - HR8VV3360: the OCR merges VV into W, and one pass reads the registered HR8V3360.
   > - WB26SJJ3328: all four passes read the registered WB26SJ3328.
   > - UP49DY8243: read exactly, but attributed to UP49DJY8243, a same-model, same-colour neighbour.
+- **reviewed** `fe843e0`: write EVALUATION.md as UTF-8 (+1/-1 lines)
+  > On Windows open() defaults to cp1252. The report contains ≥, τ and dashes, so the last step of a ten-minute training run would have raised UnicodeEncodeError there. It is now written as UTF-8. Every JSON file the harness writes is pure ASCII (json.dump's default), so reading them back is safe on any platform.
 
 ## 12 — Cleansing engine (rubric item 2)
 
@@ -244,6 +246,8 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > evaluate.py now records whether each recommendation was right. It also applies the automatic fixes that settling the reviews uncovers, as the UI's two buttons would. With both, the final scan has 0 anomalies, where before two repaints stayed open.
 - **reviewed** `0365517`: print a probability that missed the band precisely enough to see it missed (+6/-1 lines)
   > A review card read "The best match, DL8UFF6270, has probability 0.98 ..., below the 0.98 needed". The probability was 0.977. Near the band it is now printed to three places.
+- **reviewed** `22ea220`: write CLEANSING.md as UTF-8 (+1/-1 lines)
+  > The same Windows issue as EVALUATION.md: the default cp1252 encoding cannot write the report's arrows and dashes.
 
 ## 13 — Integration: live data, API v2, Part A views made noise-aware
 
@@ -288,3 +292,10 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - The first run accepted each review's first option that was not "keep". That is how the clone's colour reached the register (reviewed(12)), so the rehearsal now takes the engine's recommended option, as the UI does. So do the insert-policy and register-colour checks when their issue lands in review.
   > - "10 vehicles scored" reported the length of the top-10 list. It now counts candidate_plates, every vehicle the scorer actually ranked.
   > Second run: 22 of 22 checks passed in 105 s. The insurance node going down now withholds its checks instead of proposing fixes from stale data.
+- **reviewed** `37ea1c6`: never let a console character stop the rehearsal (+6/-0 lines)
+  > The rehearsal prints OCR passes as evidence. They can hold characters a Windows (cp1252) console cannot show: one of the team's photos read '一'. stdout and stderr now replace such characters instead of raising mid-run.
+
+## 16 — README, Part B report, packaging
+
+- **generated** `7d06432`: README with the run process, the Part B report, reset and requirements (26 files)
+- no changes were needed after testing

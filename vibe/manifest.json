@@ -802,6 +802,22 @@
      "diff_truncated": false,
      "added": 15,
      "removed": 0
+    },
+    {
+     "kind": "reviewed",
+     "step": "11",
+     "hash": "fe843e0",
+     "date": "2026-10-15 08:55:49 +0000",
+     "subject": "reviewed(11): write EVALUATION.md as UTF-8",
+     "summary": "write EVALUATION.md as UTF-8",
+     "body": "On Windows open() defaults to cp1252. The report contains \u2265, \u03c4 and\ndashes, so the last step of a ten-minute training run would have raised\nUnicodeEncodeError there. It is now written as UTF-8. Every JSON file the\nharness writes is pure ASCII (json.dump's default), so reading them back\nis safe on any platform.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc",
+     "files": [
+      "mediator/matching/train.py"
+     ],
+     "diff": "diff --git a/mediator/matching/train.py b/mediator/matching/train.py\nindex a7f8f88..d6a6b21 100644\n--- a/mediator/matching/train.py\n+++ b/mediator/matching/train.py\n@@ -1235,7 +1235,7 @@ def write_markdown(r):\n         f\"(reduction {p['reduction_ratio']:.2%}); the same {p['matches']} matches as nested loops: \"\n         f\"{p['same_answer_as_nested_loops']}; true vehicle among the matches for {p['pair_completeness']:.1%} of reads; \"\n         f\"{p['seconds']}s against {p['nested_loop_seconds']}s.\\n\")\n-    with open(os.path.join(MODELS, \"EVALUATION.md\"), \"w\") as fh:\n+    with open(os.path.join(MODELS, \"EVALUATION.md\"), \"w\", encoding=\"utf-8\") as fh:\n         fh.write(\"\\n\".join(L) + \"\\n\")\n \n ",
+     "diff_truncated": false,
+     "added": 1,
+     "removed": 1
     }
    ],
    "snapshot": {
@@ -929,6 +945,22 @@
      "diff": "diff --git a/mediator/cleansing/engine.py b/mediator/cleansing/engine.py\nindex ce2cab2..d30c159 100644\n--- a/mediator/cleansing/engine.py\n+++ b/mediator/cleansing/engine.py\n@@ -138,6 +138,11 @@ def _a(text: str) -> str:\n     return f\"an {text}\" if str(text)[:1].upper() in \"AEIOU\" else f\"a {text}\"\n \n \n+def _pr(p: float, band: float) -> str:\n+    \"\"\"A probability printed precisely enough not to look equal to the band it missed (0.977, not 0.98).\"\"\"\n+    return f\"{p:.2f}\" if f\"{p:.2f}\" != f\"{band:.2f}\" else f\"{p:.3f}\"\n+\n+\n def _n(count: int, noun: str, plural: str = None) -> str:\n     return f\"{count} {noun if count == 1 else (plural or noun + 's')}\"\n \n@@ -602,7 +607,7 @@ class CleansingEngine:\n             top = res[\"candidates\"][0] if res[\"candidates\"] else None\n             n_close = sum(1 for c in res[\"candidates\"] if c[\"probability\"] >= 0.05)\n             why = (f\"Read {key} recorded '{d['rec_raw']}'. \" +\n-                   (f\"The best match, {top['plate']}, has probability {top['probability']:.2f} \"\n+                   (f\"The best match, {top['plate']}, has probability {_pr(top['probability'], res['bands']['auto'])} \"\n                     f\"({_n(n_close, 'plausible vehicle')}), below the {res['bands']['auto']:.2f} needed to change \"\n                     f\"the record automatically.\" if top else \"No registered vehicle is close.\"))\n             return self._issue(d[\"codes\"][0], \"camera\", key, \"read\", [], REVIEW, d[\"probability\"], why, evidence,",
      "diff_truncated": false,
      "added": 6,
+     "removed": 1
+    },
+    {
+     "kind": "reviewed",
+     "step": "12",
+     "hash": "22ea220",
+     "date": "2026-10-15 08:55:49 +0000",
+     "subject": "reviewed(12): write CLEANSING.md as UTF-8",
+     "summary": "write CLEANSING.md as UTF-8",
+     "body": "The same Windows issue as EVALUATION.md: the default cp1252 encoding cannot\nwrite the report's arrows and dashes.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc",
+     "files": [
+      "mediator/cleansing/evaluate.py"
+     ],
+     "diff": "diff --git a/mediator/cleansing/evaluate.py b/mediator/cleansing/evaluate.py\nindex 0815240..04df4e0 100644\n--- a/mediator/cleansing/evaluate.py\n+++ b/mediator/cleansing/evaluate.py\n@@ -328,7 +328,7 @@ def write_markdown(r):\n         L.append(\"Still open after review:\\n\")\n         for i in r[\"final_open\"]:\n             L.append(f\"- {i['code']} {i['source']} {i['key']}: {i['explanation']}\")\n-    with open(os.path.join(HERE, \"models\", \"CLEANSING.md\"), \"w\") as fh:\n+    with open(os.path.join(HERE, \"models\", \"CLEANSING.md\"), \"w\", encoding=\"utf-8\") as fh:\n         fh.write(\"\\n\".join(L) + \"\\n\")\n \n ",
+     "diff_truncated": false,
+     "added": 1,
      "removed": 1
     }
    ],
@@ -1154,12 +1186,92 @@
      "diff_truncated": false,
      "added": 6,
      "removed": 6
+    },
+    {
+     "kind": "reviewed",
+     "step": "15",
+     "hash": "37ea1c6",
+     "date": "2026-10-15 08:55:49 +0000",
+     "subject": "reviewed(15): never let a console character stop the rehearsal",
+     "summary": "never let a console character stop the rehearsal",
+     "body": "The rehearsal prints OCR passes as evidence. They can hold characters a\nWindows (cp1252) console cannot show: one of the team's photos read '\u4e00'.\nstdout and stderr now replace such characters instead of raising mid-run.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc",
+     "files": [
+      "mediator/rehearse.py"
+     ],
+     "diff": "diff --git a/mediator/rehearse.py b/mediator/rehearse.py\nindex d1466e0..6fbdb47 100644\n--- a/mediator/rehearse.py\n+++ b/mediator/rehearse.py\n@@ -600,6 +600,12 @@ def main(argv=None) -> int:\n     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)\n     ap.add_argument(\"--keep\", action=\"store_true\", help=\"leave the cluster running at the end (Ctrl+C stops it)\")\n     args = ap.parse_args(argv)\n+    # OCR text can hold characters a Windows console cannot print; never crash on them\n+    for stream in (sys.stdout, sys.stderr):\n+        try:\n+            stream.reconfigure(errors=\"replace\")\n+        except (AttributeError, ValueError):\n+            pass\n     rng = random.Random(21)\n     root = tempfile.mkdtemp(prefix=\"iia-rehearsal-\")\n     cluster = Cluster(root)",
+     "diff_truncated": false,
+     "added": 6,
+     "removed": 0
     }
    ],
    "snapshot": {
     "folder": "vibe/generated/15-rehearsal",
     "files": [
      "mediator/rehearse.py"
+    ]
+   }
+  },
+  {
+   "step": "16",
+   "prompts": [
+    {
+     "file": "vibe/prompts/16-docs-and-packaging.md",
+     "title": "16 \u2014 README, Part B report, packaging",
+     "text": "# 16 \u2014 README, Part B report, packaging\n\n**Prompt given to the assistant**\n\n> Write the documents and the packaging for the evaluation on Oct 21-23.\n>\n> - **`README.md` at the top of the repository: the run process from our\n>   laptops.**\n>   - Who runs what: Lucifer's laptop is the mediator and holds camera and\n>     mot. Teammates host the RTO, insurance (Aaditya) and police nodes.\n>   - First run on the mediator laptop, all local, then `rehearse.py`.\n>   - Each teammate's node: the new bundle, token, start, tunnel or hotspot,\n>     smoke test.\n>   - Connecting the nodes through `.env`.\n>   - A demo script for each rubric item, with concrete plates that work on\n>     this build.\n>   - The insert / delete / modify checks the instructor can make, with what\n>     each should show.\n>   - Resetting after a practice run, troubleshooting, and rebuilding and\n>     retraining.\n>   - Windows commands first; we all use Windows.\n> - **`PARTB_REPORT.md`: the written justification.**\n>   - The problem, and the pipeline with the lecture pages it follows.\n>   - Why this combination of algorithms, with the cross-validated numbers\n>     and their intervals from `models/EVALUATION.md`.\n>   - The cleansing design and its results from `models/CLEANSING.md`.\n>   - What the vibe-coding record holds.\n>   - Limitations stated honestly.\n>\n>   Every number must come from the evaluation files, not from memory.\n> - **`reset_demo.py`.** Put the mediator laptop's data back after a practice\n>   run. Snapshot camera.db and mot.db in `pristine/` (the build takes the\n>   snapshot). Clear the audit log and uploaded frames. Restore the local\n>   copies of the node databases from the bundles.\n> - **Requirements.**\n>   - `requirements.txt` gains Pillow and rapidfuzz.\n>   - The OCR engine goes in `requirements-ocr.txt`, installed by the run\n>     scripts without failing the start if it cannot install.\n>   - Training extras go in `requirements-train.txt`.\n> - Move the Part A documents to `docs/part-a/`.\n"
+    }
+   ],
+   "generated": [
+    {
+     "kind": "generated",
+     "step": "16",
+     "hash": "7d06432",
+     "date": "2026-10-15 08:55:04 +0000",
+     "subject": "generated(16): README with the run process, the Part B report, reset and requirements",
+     "summary": "README with the run process, the Part B report, reset and requirements",
+     "body": "- README.md:\n  - who runs what;\n  - the mediator laptop's first run, then rehearse.py;\n  - each teammate's node: the new bundle, token, tunnel or hotspot;\n  - connecting through .env, where tokens are now needed for the\n    cleansing writes;\n  - a demo script per rubric item, with plates verified on this build;\n  - the instructor's insert / delete / modify checks;\n  - reset, troubleshooting, rebuilding and retraining.\n- PARTB_REPORT.md: the justification. Every number is copied from\n  models/EVALUATION.md and models/CLEANSING.md.\n- reset_demo.py restores camera.db and mot.db from pristine/, clears the\n  audit log and uploaded frames, and restores the local node databases from\n  dist/. The build takes the snapshot.\n- requirements.txt gains Pillow and rapidfuzz. The OCR engine moves to\n  requirements-ocr.txt, which the run scripts install without failing the\n  start. requirements-train.txt holds the training extras.\n- The Part A documents move to docs/part-a/.\n\nCommitted as generated, from vibe/prompts/16-docs-and-packaging.md.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc",
+     "files": [
+      ".gitignore",
+      "PARTB_REPORT.md",
+      "README.md",
+      "docs/part-a/README.md",
+      "docs/part-a/RUNBOOK.md",
+      "docs/part-a/WHAT-CHANGED.md",
+      "docs/part-a/mediator-README.md",
+      "docs/part-a/project_report.md",
+      "mediator/README.md",
+      "mediator/cluster_build.py",
+      "mediator/requirements-ocr.txt",
+      "mediator/requirements-train.txt",
+      "mediator/requirements.txt",
+      "mediator/reset_demo.py",
+      "mediator/run_mediator.bat",
+      "mediator/run_mediator.sh",
+      "vibe/generated/16-docs-and-packaging/PARTB_REPORT.md",
+      "vibe/generated/16-docs-and-packaging/README.md",
+      "vibe/generated/16-docs-and-packaging/mediator/README.md",
+      "vibe/generated/16-docs-and-packaging/mediator/requirements-ocr.txt",
+      "vibe/generated/16-docs-and-packaging/mediator/requirements-train.txt",
+      "vibe/generated/16-docs-and-packaging/mediator/requirements.txt",
+      "vibe/generated/16-docs-and-packaging/mediator/reset_demo.py",
+      "vibe/generated/16-docs-and-packaging/mediator/run_mediator.bat",
+      "vibe/generated/16-docs-and-packaging/mediator/run_mediator.sh",
+      "vibe/prompts/16-docs-and-packaging.md"
+     ]
+    }
+   ],
+   "reviewed": [],
+   "snapshot": {
+    "folder": "vibe/generated/16-docs-and-packaging",
+    "files": [
+     "PARTB_REPORT.md",
+     "README.md",
+     "mediator/README.md",
+     "mediator/requirements-ocr.txt",
+     "mediator/requirements-train.txt",
+     "mediator/requirements.txt",
+     "mediator/reset_demo.py",
+     "mediator/run_mediator.bat",
+     "mediator/run_mediator.sh"
     ]
    }
   }
@@ -1199,10 +1311,17 @@
    "date": "2026-10-15 08:46:25 +0000",
    "subject": "vibe: export the vibe-coding record from git into vibe/manifest.json and CHANGES.md",
    "body": "The Vibe Coding page reads vibe/manifest.json. For each step it holds:\n\n- the prompt;\n- the generated(NN) commit;\n- every reviewed(NN) commit, with its message and diff.\n\nThe page also diffs each generated snapshot against today's file live, so\nthe record survives a copy of the repository without .git.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc"
+  },
+  {
+   "kind": "other",
+   "hash": "b1a2eb7",
+   "date": "2026-10-15 08:46:45 +0000",
+   "subject": "vibe: keep commit-message bullets as separate lines; export the record",
+   "body": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc"
   }
  ],
  "counts": {
-  "generated": 15,
-  "reviewed": 35
+  "generated": 16,
+  "reviewed": 38
  }
 }
