@@ -718,6 +718,9 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, default=1, help="rounds run in parallel processes")
     ap.add_argument("--skip-bakeoff", action="store_true", help="skip ranking the whole registry per measure")
     args = ap.parse_args(argv or [])
+    if args.folds < 3:
+        ap.error("--folds must be at least 3: each round needs a test fold, a validation fold "
+                 "and at least one fold to train on")
     t_start = time.time()
 
     registry = load_registry()
