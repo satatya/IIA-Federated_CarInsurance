@@ -304,6 +304,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
 - **generated** `7d06432`: README with the run process, the Part B report, reset and requirements (26 files)
 - **reviewed** `585bca5`: say where the zip unpacks on Windows (+3/-2 lines)
   > Windows' "Extract All" puts the zip's IIA-Part-B folder inside another folder named after the zip, so the path in the first-run steps was one level off. The README now says to unzip anywhere and cd into IIA-Part-B\mediator.
+- also changed by **reviewed(21)** `9d6c81f`: README.md
 
 ## 17 — Phase 3 data: related tables in every agency database, and the documents
 
@@ -341,4 +342,6 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
 ## 21 — Evaluation, the Phase 3 report and the run instructions
 
 - **generated** `81cd5ae`: Phase 3 evaluation, the written report and the run instructions (14 files)
-- no changes were needed after testing
+- **reviewed** `9d6c81f`: point the report at the vibe record; every commit since Part B (+13/-4 lines)
+  > - section 8 of PHASE3_REPORT.md listed git log from b3802e9, which leaves out our own team: commit; it now starts at the last Part B commit (339edb9)
+  > - the report and the READMEs now say where the same record is kept without .git: vibe/prompts, vibe/generated and vibe/CHANGES.md

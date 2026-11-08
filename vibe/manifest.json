@@ -1546,7 +1546,26 @@
      ]
     }
    ],
-   "reviewed": [],
+   "reviewed": [
+    {
+     "kind": "reviewed",
+     "step": "21",
+     "hash": "9d6c81f",
+     "date": "2026-11-08 08:23:34 +0000",
+     "subject": "reviewed(21): point the report at the vibe record; every commit since Part B",
+     "summary": "point the report at the vibe record; every commit since Part B",
+     "body": "- section 8 of PHASE3_REPORT.md listed git log from b3802e9, which leaves out our own team: commit; it now starts at the last Part B commit (339edb9)\n- the report and the READMEs now say where the same record is kept without .git: vibe/prompts, vibe/generated and vibe/CHANGES.md\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc",
+     "files": [
+      "PHASE3_REPORT.md",
+      "README.md",
+      "vibe/README.md"
+     ],
+     "diff": "diff --git a/PHASE3_REPORT.md b/PHASE3_REPORT.md\nindex 7fe507a..7213367 100644\n--- a/PHASE3_REPORT.md\n+++ b/PHASE3_REPORT.md\n@@ -442,18 +442,27 @@ labels:\n | `generated(17)` | Phase 3 data: the new tables, the expansion, the documents |\n | `generated(18)` | pushdown at the nodes: `/context`, `/search`, the document index |\n | `generated(19)` | the mediator's half: RDR, questions, rounds, entity matching, documents |\n-| `reviewed(18)`, `reviewed(19)` | what testing showed and what was changed; each message says why |\n+| `reviewed(18)`, `reviewed(19)`, `reviewed(21)` | what testing and review showed, and what was changed; each message says why |\n | `generated(20)` | the pages, the build command, the rehearsal checks |\n | `generated(21)` | the evaluation, this report and the README |\n \n To see them:\n \n ```\n-git log --oneline b3802e9..HEAD      # every Phase 3 commit\n+git log --oneline 339edb9..HEAD      # every commit since Part B\n git show af81ec2                     # one change after testing, with its reason\n git diff c73427a b926b49 -- mediator/phase3/rdr.py   # generated vs reviewed, one file\n ```\n \n+The same record is kept in `vibe/`, so it survives without the `.git`\n+folder:\n+\n+- `vibe/prompts/00-request-phase3.md` summarises the request;\n+- `vibe/prompts/17-*.md` to `21-*.md` give the scope of each step (there was\n+  no separate prompt per step);\n+- `vibe/generated/17-*` to `21-*` hold the files exactly as generated;\n+- `vibe/CHANGES.md` lists every reviewed change with its reason.\n+\n The `reviewed` commits record testing that changed the code. Examples:\n \n - whole-string Jaro-Winkler pulled strangers into the context;\ndiff --git a/README.md b/README.md\nindex ebddfc3..704ff65 100644\n--- a/README.md\n+++ b/README.md\n@@ -480,7 +480,7 @@ mediator/                  the mediator (Lucifer's laptop)\n   static/                  the UI (React, vendored: no internet needed)\n   dist/                    one zip per teammate's node\n node/                      the node code, standalone\n-vibe/                      prompts, generated snapshots, CHANGES.md (rubric 3)\n+vibe/                      prompts, generated snapshots, CHANGES.md (Part B rubric 3, Phase 3 rubric 4)\n docs/part-a/               Part A's README, runbook and report\n PARTB_REPORT.md            Part B's written justification\n PHASE3_REPORT.md           Phase 3's written justification\ndiff --git a/vibe/README.md b/vibe/README.md\nindex bcd5be4..35e4734 100644\n--- a/vibe/README.md\n+++ b/vibe/README.md\n@@ -1,4 +1,4 @@\n-# Vibe-coding record (rubric item 3)\n+# Vibe-coding record (Part B rubric item 3, Phase 3 rubric item 4)\n \n Part B was built by prompting an AI coding assistant (Claude) module by module.\n This folder is the evidence the instructor asked for: the prompt, the code it",
+     "diff_truncated": false,
+     "added": 13,
+     "removed": 4
+    }
+   ],
    "snapshot": {
     "folder": "vibe/generated/21-evaluation-and-report",
     "files": [
@@ -1628,10 +1647,17 @@
    "date": "2026-11-08 03:08:16 +0000",
    "subject": "reviewed: re-apply two maintenance fixes from the final Part B build",
    "body": "- matching.train refuses --folds below 3 with a clear message instead of crashing.\n- cluster_build.py saves the reset snapshot after a full build, not on --bundles-only,\n  so re-zipping the bundles never overwrites the state reset_demo.py restores.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc"
+  },
+  {
+   "kind": "other",
+   "hash": "a4555c7",
+   "date": "2026-11-08 08:22:44 +0000",
+   "subject": "vibe: record Phase 3 (steps 17-21) and export the record",
+   "body": "- prompts/00-request-phase3.md: the Phase 3 request, the instructor's feedback and our answers to the design questions; the exact messages are in the Claude chat history\n- prompts/17-21: the scope of each Phase 3 step (there was no separate prompt per step)\n- generated/17-21: the files exactly as generated, taken from the generated(NN) commits\n- CHANGES.md now also lists a review filed under another step that changed a step's files (reviewed(19) changed people.py from step 17), instead of saying no changes were needed\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc"
   }
  ],
  "counts": {
   "generated": 21,
-  "reviewed": 41
+  "reviewed": 42
  }
 }
