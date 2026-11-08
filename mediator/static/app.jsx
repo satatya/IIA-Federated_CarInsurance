@@ -1541,7 +1541,7 @@ function App() {
         { id: 'quality', label: 'Data Quality', partb: true },
         { id: 'camera', label: 'Camera Reads', partb: true },
         { id: 'algorithm', label: 'Algorithm', partb: true },
-        { id: 'vibe', label: 'Vibe Coding', partb: true },
+        // { id: 'vibe', label: 'Vibe Coding', partb: true },
         { id: 'vehicles', label: 'All Vehicles' },
         { id: 'flagged', label: 'Flagged' },
         { id: 'unresolved', label: 'Unattributed' },
