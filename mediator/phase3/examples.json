@@ -1,0 +1,38 @@
+[
+ {
+  "q": "Everything about DL 64 SWV 3327",
+  "shows": "one plate federated to five agencies; the accident brings in the other vehicle and its owner"
+ },
+ {
+  "q": "Stolen Grand i10 Nios cars seen on cameras after the theft",
+  "shows": "no key: thefts (police) semi-joined with the model (RTO), then a condition across police and camera"
+ },
+ {
+  "q": "Pending challans of stolen vehicles",
+  "shows": "the most selective condition runs first and its plates restrict the other node"
+ },
+ {
+  "q": "Accidents on Ring Road with insurance claims",
+  "shows": "police and insurance joined through the FIR number the insurer typed its own way"
+ },
+ {
+  "q": "Who owned the vehicles in FIR/2023/6582 and were they insured?",
+  "shows": "an FIR number starts at the police; owners come from the RTO, cover from the insurer"
+ },
+ {
+  "q": "Pending challans of Rajeshri Varty",
+  "shows": "a name is matched at each node (blocking + Jaro-Winkler), then resolved across agencies"
+ },
+ {
+  "q": "Scrapped vehicles",
+  "shows": "police scrapping certificates against RTO status"
+ },
+ {
+  "q": "Hit and run near NH-48 Gurugram toll plaza in December 2025",
+  "shows": "a partial plate in a news appeal, verified against the vehicles in the context"
+ },
+ {
+  "q": "Theft claims",
+  "shows": "insurer's theft claims tied to FIRs and to later sightings"
+ }
+]

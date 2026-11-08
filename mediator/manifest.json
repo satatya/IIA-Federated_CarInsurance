@@ -28,5 +28,106 @@
       "rows": 20,
       "fingerprint": "646f309f0d6aed9d"
     }
+  },
+  "phase3": {
+    "expansion_id": "f58138a98284",
+    "built_at": "2026-11-08T04:12:13+00:00",
+    "reference_date": "2026-10-13",
+    "tables": {
+      "rto": [
+        "financer",
+        "hypothecation",
+        "owner",
+        "ownership",
+        "registration_detail",
+        "rto_office",
+        "vehicle_register"
+      ],
+      "insurance": [
+        "agent",
+        "claim",
+        "motor_policy",
+        "policy_holding",
+        "policyholder",
+        "premium_receipt",
+        "surveyor"
+      ],
+      "police": [
+        "challan",
+        "fir",
+        "fir_party",
+        "fir_vehicle",
+        "person",
+        "police_station",
+        "theft_and_scrap_register",
+        "traffic_offence"
+      ],
+      "camera": [
+        "anpr_read",
+        "camera_unit",
+        "gantry",
+        "read_alert",
+        "read_capture"
+      ],
+      "mot": [
+        "certificate",
+        "compliance_report",
+        "inspection",
+        "inspection_defect",
+        "test_centre"
+      ]
+    },
+    "rows": {
+      "rto": {
+        "financer": 7,
+        "hypothecation": 409,
+        "owner": 1297,
+        "ownership": 1422,
+        "registration_detail": 972,
+        "rto_office": 387,
+        "vehicle_register": 972
+      },
+      "insurance": {
+        "agent": 21,
+        "claim": 107,
+        "motor_policy": 1063,
+        "policy_holding": 1063,
+        "policyholder": 820,
+        "premium_receipt": 1063,
+        "surveyor": 16
+      },
+      "police": {
+        "challan": 603,
+        "fir": 115,
+        "fir_party": 240,
+        "fir_vehicle": 150,
+        "person": 209,
+        "police_station": 56,
+        "theft_and_scrap_register": 179,
+        "traffic_offence": 14
+      },
+      "camera": {
+        "anpr_read": 2043,
+        "camera_unit": 22,
+        "gantry": 11,
+        "read_alert": 217,
+        "read_capture": 2043
+      },
+      "mot": {
+        "certificate": 2654,
+        "compliance_report": 20,
+        "inspection": 2934,
+        "inspection_defect": 415,
+        "test_centre": 43
+      }
+    },
+    "documents": {
+      "police": 401,
+      "insurance": 330,
+      "rto": 618,
+      "camera": 281,
+      "mot": 296,
+      "web": 148
+    }
   }
 }

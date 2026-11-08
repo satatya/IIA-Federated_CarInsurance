@@ -1,0 +1,32 @@
+{
+ "params": {
+  "name": {
+   "m": 0.982,
+   "u": 0.004
+  },
+  "phone": {
+   "m": 0.8988,
+   "u": 0.0005
+  },
+  "dob": {
+   "m": 0.8926,
+   "u": 0.0216
+  },
+  "address": {
+   "m": 0.99,
+   "u": 0.0028
+  },
+  "email": {
+   "m": 0.8557,
+   "u": 0.0005
+  },
+  "relative": {
+   "m": 0.9863,
+   "u": 0.0199
+  }
+ },
+ "t_upper": 7.0,
+ "t_lower": 1.0,
+ "fitted_on_pairs": 6570,
+ "note": "m, u fitted on the training half of the people"
+}
