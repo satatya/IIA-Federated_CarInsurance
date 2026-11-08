@@ -13,3 +13,7 @@ node/*.db
 mediator/models/match_dataset.json
 mediator/models/typed_queries.json
 mediator/pristine/
+mediator/gt_phase3.json
+mediator/phase3_docs/
+mediator/logs/
+mediator/phase3/rules/added.json
