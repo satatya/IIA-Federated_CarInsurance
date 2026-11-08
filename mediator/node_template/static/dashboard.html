@@ -442,26 +442,47 @@ tr.fade td{background:transparent}
       const h = await refreshHealth();
       state.node = h.node;
       const s = await api("/schema");
-      // The node serves one agency; pick its largest table as the register.
-      const names = Object.keys(s.tables);
-      state.table = names.reduce((a,b) => (h.tables?.[b] ?? 0) > (h.tables?.[a] ?? 0) ? b : a, names[0]);
-      const t = s.tables[state.table];
-      state.cols = t.columns || t;
-      state.key = (t.primary_key && t.primary_key[0]) || state.cols[0].name;
+      // Phase 3 gave the agency several related tables. Open on its register
+      // (the Part A table), and let any other table be picked.
+      const names = Object.keys(s.tables).sort();
+      const registers = {rto:"vehicle_register", insurance:"motor_policy", police:"theft_and_scrap_register",
+                         camera:"anpr_read", mot:"compliance_report"};
+      const preferred = h.register || registers[h.node];
       const agency = state.node.toUpperCase();
       document.title = `${agency} agency node`;
       $("ident").firstChild.textContent = `${agency} agency node`;
-      $("subtitle").textContent = `table ${state.table}`;
       const titles = {rto:"Regional Transport Office register", insurance:"Motor policy ledger",
                       police:"Theft and scrap register", camera:"Roadside ANPR reads",
                       mot:"Ministry compliance reports"};
-      $("title").textContent = titles[state.node] || `${agency} register`;
-      const sample = await sql(`SELECT * FROM ${q(state.table)} LIMIT 1`);
-      state.sample = sample.rows[0] || {};
-      if (state.sample[state.key]) $("search").placeholder = state.sample[state.key];
-      $("sql").value = `SELECT * FROM ${state.table}\nWHERE ${state.key} = :k`;
-      $("params").value = state.sample[state.key] ? JSON.stringify({k:state.sample[state.key]}) : "";
-      buildForm(); updateLock(); loadPage();
+      const pick = document.createElement("select");
+      pick.id = "table-pick";
+      pick.setAttribute("aria-label", "Table");
+      pick.style.cssText = "margin-left:8px;font:inherit;padding:2px 6px";
+      names.forEach(n => {
+        const o = document.createElement("option");
+        o.value = n; o.textContent = `${n} (${h.tables?.[n] ?? "?"} rows)`;
+        pick.appendChild(o);
+      });
+      $("subtitle").textContent = "table";
+      $("subtitle").appendChild(pick);
+      async function useTable(name){
+        state.table = name; state.offset = 0;
+        const t = s.tables[name];
+        state.cols = t.columns || t;
+        state.key = (t.primary_key && t.primary_key[0]) || state.cols[0].name;
+        $("title").textContent = name === preferred ? (titles[state.node] || `${agency} register`) : `${agency}: ${name}`;
+        const sample = await sql(`SELECT * FROM ${q(name)} LIMIT 1`);
+        state.sample = sample.rows[0] || {};
+        $("search").placeholder = state.sample[state.key] ? String(state.sample[state.key]) : "search";
+        $("sql").value = `SELECT * FROM ${name}\nWHERE ${state.key} = :k`;
+        $("params").value = state.sample[state.key] ? JSON.stringify({k:state.sample[state.key]}) : "";
+        buildForm(); updateLock(); loadPage();
+      }
+      pick.addEventListener("change", () => useTable(pick.value));
+      const start = names.includes(preferred) ? preferred :
+        names.reduce((a,b) => (h.tables?.[b] ?? 0) > (h.tables?.[a] ?? 0) ? b : a, names[0]);
+      pick.value = start;
+      await useTable(start);
     }catch(e){ show($("register-msg"),"err","The dashboard could not load: "+e.message); }
   })();
 })();

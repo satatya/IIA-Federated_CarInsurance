@@ -589,8 +589,18 @@ class ContextEngine:
             kept = anchors[:limit] + others[:max(0, limit - min(len(anchors), limit))]
             # keys that mean something in other databases
             keys: Dict[str, Dict[str, Dict]] = defaultdict(dict)
+            nearest = {}
+            if req.get("nearest_keys"):
+                # only the keys of the rows nearest the anchors: for a selection, the plates
+                # of the matching rows themselves, not of everything the walk reached
+                for item in kept:
+                    for ktype, cols in keymap.items():
+                        if any(t == item["table"] and norm_key(ktype, item["row"].get(c)) for t, c in cols):
+                            nearest[ktype] = min(nearest.get(ktype, 99), item["hop"])
             for item in kept:
                 for ktype, cols in keymap.items():
+                    if nearest and item["hop"] != nearest.get(ktype, item["hop"]):
+                        continue
                     for t, c in cols:
                         if t != item["table"]:
                             continue
@@ -607,6 +617,8 @@ class ContextEngine:
                 rows_out.append({"table": item["table"], "pk": item["pk"], "score": item["score"], "hop": item["hop"],
                                  "via": item["via"], "parent": item["parent"],
                                  "role": item.get("role") or roles.get(item["table"]), "data": row})
+            if req.get("keys_only"):
+                rows_out = []                   # a selection ships its keys, not its rows
             examined = sum(p["rows"] for p in plan)
             return {
                 "rows": rows_out,

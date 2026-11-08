@@ -264,6 +264,7 @@ def health():
             "rows": sum(counts.values()), "writable": TOKEN is not None,
             "build_id": _fingerprint(), "schema_digest": _schema_digest(),
             "data_version": _data_version(),
+            "register": _register(), "instance": os.environ.get("NODE_INSTANCE"),
             "phase3": {"context": True, "documents": DOCS.N if DOCS.ok else 0,
                        "edges": len(_graph().edges), "expansion_id": _expansion_id()}}
 
@@ -311,6 +312,15 @@ def _graph() -> "context_engine.SchemaGraph":
     return _GRAPH["graph"]
 
 
+def _register() -> Optional[str]:
+    """This agency's Part A table, from the bundle's manifest."""
+    try:
+        with open(MANIFEST) as fh:
+            return (json.load(fh).get("my_source") or {}).get("table")
+    except Exception:                                               # noqa: BLE001
+        return None
+
+
 def _expansion_id() -> Optional[str]:
     try:
         with open(MANIFEST) as fh:
@@ -332,6 +342,8 @@ class ContextRequest(BaseModel):
     limit: int = 120
     fanout_cap: int = 25
     estimate_only: bool = False
+    keys_only: bool = False
+    nearest_keys: bool = False
 
 
 class SearchRequest(BaseModel):
