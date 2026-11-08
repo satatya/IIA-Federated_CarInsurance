@@ -146,7 +146,8 @@ def verify(doc: Dict, cand: Dict, answer: Dict, store: Dict, ctx: integrate.Cont
                 score += 0.55
                 about.add(near[0])
                 evidence.append(f"'{p}' is one character from {near[0]} (OCR or typing slip)")
-    for pat in integrate.partial_patterns(text):
+    partials = integrate.partial_patterns(text)
+    for pat in partials:
         for p in vehicles:
             if pat["regex"].match(p) and p not in about:
                 score += 0.45
@@ -186,7 +187,10 @@ def verify(doc: Dict, cand: Dict, answer: Dict, store: Dict, ctx: integrate.Cont
     # the vehicle it describes, against the vehicle it seems to be about
     std = rdr.standardise_vehicle(text[:400])
     created = _day(doc.get("created_at"))
-    if not about and std.get("model") and created:
+    # A plate, partial plate or record number the context does not hold means the
+    # document is about another vehicle: it is never attached by its description.
+    cited = [k for k in doc.get("keys", []) if k["key_type"] in ("plate", "fir", "claim", "challan", "policy", "read")]
+    if not about and not cited and not partials and std.get("model") and created:
         # No key at all (a news report rarely prints the plate): the same model,
         # at a place where that vehicle had an event, within a week of it.
         doc_places = places_in(text)
