@@ -130,6 +130,7 @@ def main():
          "`generated(NN)` (a verbatim copy is in `vibe/generated/`), then tested. Each fix the team made "
          "afterwards is a separate `reviewed(NN)` commit whose message says what testing showed and why the "
          "code changed. `git log --oneline` shows the sequence; `git diff <generated> <reviewed>` shows any change.\n"]
+    order = {c["hash"]: i for i, c in enumerate(cs)}
     for s in steps:
         title = s["prompts"][0]["title"] if s["prompts"] else f"Step {s['step']}"
         L.append(f"## {title}\n")
@@ -141,7 +142,19 @@ def main():
                 for para in r["body"].split("\n\n"):
                     for item in _items(para):
                         L.append(f"  > {item}")
-        if not s["reviewed"] and s["generated"]:
+        # a later review filed under another step may still have changed this step's files
+        later = []
+        for g in s["generated"]:
+            mine = {f for f in g["files"] if not f.startswith("vibe/")}
+            for c in cs:
+                if (c["kind"] == "reviewed" and c["step"] != s["step"] and order[c["hash"]] > order[g["hash"]]
+                        and mine & set(c["files"]) and c not in later):
+                    later.append(c)
+        for c in later:
+            touched = sorted({f.rsplit("/", 1)[-1] for g in s["generated"] for f in g["files"]} &
+                             {f.rsplit("/", 1)[-1] for f in c["files"]})
+            L.append(f"- also changed by **reviewed({c['step']})** `{c['hash']}`: {', '.join(touched)}")
+        if not s["reviewed"] and not later and s["generated"]:
             L.append("- no changes were needed after testing")
         L.append("")
     with open(os.path.join(VIBE, "CHANGES.md"), "w", encoding="utf-8") as fh:

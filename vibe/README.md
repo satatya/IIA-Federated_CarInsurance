@@ -27,3 +27,15 @@ git diff <generated> <final> -- path  # everything changed in one module
 
 `prompts/00-team-request.md` is the request that started Part B, in our own
 words. `prompts/00-plan.md` is the design the module prompts were written from.
+
+**Phase 3 (Part C)**
+
+Phase 3 follows the same record, steps 17 to 21. The request was one message
+plus our answers to the assistant's questions, summarised in
+`prompts/00-request-phase3.md`; the exact messages and uploads are in the
+Claude chat history. There was no separate prompt per step, so
+`prompts/17-*.md` to `21-*.md` give the scope of each step instead. The
+generated files are in `generated/17-*` to `generated/21-*`, and the two
+`reviewed(18)` / `reviewed(19)` commits hold what testing changed. The Vibe
+Coding tab stays hidden at our request; `CHANGES.md` and `git log` show the
+same record.

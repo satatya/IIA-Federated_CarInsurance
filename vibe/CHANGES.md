@@ -74,6 +74,9 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - `cluster_build.py --bundles-only` re-zips dist/ from the databases already built. It refuses if a shipped table's identifiers no longer match the manifest. The build id stays bc258a9566d8, and the databases in the new zips are byte-identical to the old ones.
   > - Bundles no longer pick up __pycache__, venv, logs or test databases from node_template/.
   > node/ (the standalone copy of the node code) is synced with node_template/.
+- also changed by **reviewed(03)** `20839ba`: cluster_build.py
+- also changed by **reviewed(03)** `853f746`: cluster_build.py
+- also changed by **reviewed(18)** `af81ec2`: node_api.py
 
 ## 05 — Schema matching for the new attributes, with instance evidence everywhere
 
@@ -84,6 +87,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - quality_status: the cleansing status. The recogniser checks the engine's status vocabulary.
   > Results on the rebuilt data:
   > | Regime | Correct | |---|---| | As shipped | 48/48 | | Abbreviated | 47/48 | | Synonymous | 34/48 | | Opaque | 21/48, with 26 left unmapped (safe) |
+- also changed by **reviewed(12)** `52e9cd9`: schema_matcher.py
 
 ## 06 — Similarity measures from the Week 6–8 lecture
 
@@ -300,3 +304,41 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
 - **generated** `7d06432`: README with the run process, the Part B report, reset and requirements (26 files)
 - **reviewed** `585bca5`: say where the zip unpacks on Windows (+3/-2 lines)
   > Windows' "Extract All" puts the zip's IIA-Part-B folder inside another folder named after the zip, so the path in the first-run steps was one level off. The README now says to unzip anywhere and cd into IIA-Part-B\mediator.
+
+## 17 — Phase 3 data: related tables in every agency database, and the documents
+
+- **generated** `9ba412a`: Phase 3 data - every agency database expanded to 5-8 related tables, plus the documents each agency holds (9 files)
+- also changed by **reviewed(19)** `b926b49`: people.py
+
+## 18 — Query pushdown at the nodes: /context and /search
+
+- **generated** `5901200`: query pushdown at the nodes - /context discovers context inside each database, /search ranks its documents (3 files)
+- **reviewed** `af81ec2`: node fixes found by testing the pushdown end to end (+75/-16 lines)
+  > - name matching compared whole strings, so "Siddharth Prasad" matched "Siddharth Sharma" (0.9+ from the shared prefix) and person keys pulled strangers into the context; names are now compared first name to first name and surname to surname, initials and surname-first order allowed, Mohd./Md. expanded
+  > - "UNKNOWN" (a hit-and-run's offending vehicle) passed as a plate and joined every hit-and-run FIR to every other; a plate key now needs a digit
+  > - an insurer's police-report reference ("FIR No. 4481/2025, PS ...") can be anchored by case number and year (fir_ref)
+  > - selection sub-queries ship only the plates of the matching rows (keys_only, nearest_keys), not the rows the walk reached: the semi-join was shipping more than it saved
+  > - /health reports the agency's register and the local instance id; the dashboard opens on the register and has a table menu for the new tables
+
+## 19 — The mediator's half: questions, rounds, entity matching, documents
+
+- **generated** `c73427a`: the mediator's half - questions by Ripple Down Rules, federated rounds, entity matching, document integration (8 files)
+- **reviewed** `b926b49`: mediator fixes found by testing questions, documents and the evaluation (+118/-44 lines)
+  > - the tokenizer split "i10" into "i" + "10" and "B-604" into "B" + "604"; letters-then-digits and block-house tokens are tried first. "Rs" with no amount was read as money; "#533" lost its house marker; "T2-503" and "305/T4" (tower and flat) were not elementised
+  > - rule conditions held Python sets, which broke the /rdr listing; they use the operators "empty" / "notempty" instead
+  > - a news report rarely prints the plate, so accident reports about a vehicle in the answer were left unverified; a document with no key is now attached when it describes the same model, at a place where that vehicle had an event, within a week of it
+  > - an FIR narrative names two vehicles; the description check now compares every model a document mentions
+  > - the time window bound to the whole question ("pending challans of vehicles stolen in 2026" filtered the challans by 2026 too); it now binds to the intent it follows
+  > - a selection on FIRs had no plate column to restrict; with no date or place, thefts and accidents are selected on fir_vehicle, which a semi-join can restrict
+  > - gender guessing drew a random number only for unknown names, so the rest of the data depended on Faker's name lists; it is now deterministic
+  > - example questions are chosen from the data (an accident with two vehicles first), so every example has an answer
+
+## 20 — Phase 3 in the running mediator: pages, build, rehearsal
+
+- **generated** `01361df`: Phase 3 in the running mediator - pages, build, rehearsal checks (9 files)
+- no changes were needed after testing
+
+## 21 — Evaluation, the Phase 3 report and the run instructions
+
+- **generated** `81cd5ae`: Phase 3 evaluation, the written report and the run instructions (14 files)
+- no changes were needed after testing
