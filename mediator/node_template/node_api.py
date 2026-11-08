@@ -18,21 +18,33 @@ Routes
   GET  /schema    tables, columns, primary keys
   POST /fetch     batch key lookup: {"table","column","values":[...]}  <- the fast path
   POST /sql       {"query": ..., "params": {...}}
+
+Phase 3 (query pushdown and documents)
+  GET  /graph     this database's tables and FK-PK edges, declared and discovered
+  POST /context   run a sub-query here and discover its context (context_engine.py)
+  POST /search    search this agency's documents (doc_index.py)
+  GET  /doc/{id}  one document's text and keys;  /doc/{id}/file  the original file
+  NODE_DOCS       folder of this agency's documents (default: docs/ next to this file)
 """
 import hashlib
 import json
 import logging
 import os
 import sqlite3
+import sys
 import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import create_engine, inspect, text
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import context_engine                                       # noqa: E402
+import doc_index                                            # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NODE_NAME = os.environ.get("NODE_NAME", "rto").strip().lower()
@@ -40,7 +52,9 @@ DB_PATH = os.path.abspath(os.environ.get("NODE_DB") or os.path.join(HERE, f"{NOD
 TOKEN = os.environ.get("NODE_TOKEN") or None
 MIN_ROWS = int(os.environ.get("NODE_MIN_ROWS", "10"))
 DASHBOARD = os.path.join(HERE, "static", "dashboard.html")
-MANIFEST = os.path.join(HERE, "manifest.json")
+MANIFEST = os.environ.get("NODE_MANIFEST") or os.path.join(HERE, "manifest.json")
+DOCS_DIR = os.path.abspath(os.environ.get("NODE_DOCS") or os.path.join(HERE, "docs"))
+LOG_FILE = os.environ.get("NODE_LOG") or os.path.join(HERE, "node.log")
 
 # Column names belonging to the mediator's GLOBAL schema. A local silo must use
 # its own vocabulary. Finding these means the table was created by a stub rather
@@ -49,7 +63,7 @@ MANIFEST = os.path.join(HERE, "manifest.json")
 GLOBAL_ONLY_NAMES = {"vehicle_mark"}
 
 logging.basicConfig(
-    filename=os.path.join(HERE, "node.log"), level=logging.INFO,
+    filename=LOG_FILE, level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("node")
 
@@ -249,7 +263,9 @@ def health():
     return {"status": "ok", "node": NODE_NAME, "tables": counts,
             "rows": sum(counts.values()), "writable": TOKEN is not None,
             "build_id": _fingerprint(), "schema_digest": _schema_digest(),
-            "data_version": _data_version()}
+            "data_version": _data_version(),
+            "phase3": {"context": True, "documents": DOCS.N if DOCS.ok else 0,
+                       "edges": len(_graph().edges), "expansion_id": _expansion_id()}}
 
 
 @app.get("/auth")
@@ -261,10 +277,121 @@ def auth(x_node_token: Optional[str] = Header(default=None)):
 @app.get("/logs")
 def logs():
     try:
-        with open(os.path.join(HERE, "node.log")) as fh:
+        with open(LOG_FILE) as fh:
             return {"success": True, "logs": fh.readlines()[-80:]}
     except Exception as exc:                                        # noqa: BLE001
         return {"success": False, "error": str(exc)}
+
+
+# ======================================================================
+# Phase 3: pushdown. The query runs here; only its context leaves the node.
+# ======================================================================
+DOCS = doc_index.DocIndex(DOCS_DIR)
+_GRAPH = {"graph": None, "version": None}
+
+
+def _ro_connect():
+    con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _graph() -> "context_engine.SchemaGraph":
+    """The FK-PK graph, rediscovered when the schema changes."""
+    digest = _schema_digest()
+    if _GRAPH["graph"] is None or _GRAPH["version"] != digest:
+        con = _ro_connect()
+        try:
+            _GRAPH["graph"] = context_engine.SchemaGraph(con)
+        finally:
+            con.close()
+        _GRAPH["version"] = digest
+        log.info("schema graph: %d tables, %d edges (%sms)", len(_GRAPH["graph"].tables),
+                 len(_GRAPH["graph"].edges), _GRAPH["graph"].ms)
+    return _GRAPH["graph"]
+
+
+def _expansion_id() -> Optional[str]:
+    try:
+        with open(MANIFEST) as fh:
+            return (json.load(fh).get("phase3") or {}).get("expansion_id")
+    except Exception:                                               # noqa: BLE001
+        return None
+
+
+class ContextRequest(BaseModel):
+    query_id: Optional[str] = None
+    round: int = 1
+    anchors: List[Dict[str, Any]] = []
+    keymap: Dict[str, List[List[str]]] = {}
+    terms: List[str] = []
+    window: Optional[Dict[str, Optional[str]]] = None
+    hops: int = 2
+    decay: float = 0.7
+    min_score: float = 0.15
+    limit: int = 120
+    fanout_cap: int = 25
+    estimate_only: bool = False
+
+
+class SearchRequest(BaseModel):
+    keys: Dict[str, List[Any]] = {}
+    terms: List[List[Any]] = []          # [[term, weight], ...]
+    window: Optional[Dict[str, Optional[str]]] = None
+    k: int = 10
+    kinds: Optional[List[str]] = None
+
+
+@app.get("/graph")
+def graph():
+    g = _graph()
+    return {"node": NODE_NAME, **g.describe()}
+
+
+@app.post("/context")
+def context(body: ContextRequest):
+    try:
+        engine = context_engine.ContextEngine(_ro_connect, _graph())
+        out = engine.run(body.model_dump())
+        st = out.get("stats", {})
+        log.info("context q=%s round=%s anchors=%d -> returned=%s examined=%s %sms", body.query_id, body.round,
+                 len(body.anchors), st.get("rows_returned"), st.get("rows_examined"), st.get("ms"))
+        return {"success": True, "node": NODE_NAME, **out}
+    except Exception as exc:                                        # noqa: BLE001
+        log.warning("context failed: %s", exc)
+        return {"success": False, "node": NODE_NAME, "error": str(exc)}
+
+
+@app.post("/search")
+def search(body: SearchRequest):
+    try:
+        terms = [(str(t[0]), float(t[1]) if len(t) > 1 else 1.0) for t in body.terms if t]
+        out = DOCS.search(keys=body.keys, terms=terms, window=body.window, k=body.k, kinds=body.kinds)
+        log.info("search keys=%d terms=%d -> %d results %sms", sum(len(v) for v in body.keys.values()),
+                 len(terms), len(out["results"]), out["stats"].get("ms"))
+        return {"success": True, "node": NODE_NAME, **out}
+    except Exception as exc:                                        # noqa: BLE001
+        log.warning("search failed: %s", exc)
+        return {"success": False, "node": NODE_NAME, "error": str(exc)}
+
+
+@app.get("/doc/{doc_id}")
+def get_doc(doc_id: str):
+    d = DOCS.get(doc_id)
+    if not d:
+        return JSONResponse({"success": False, "error": "no such document"}, status_code=404)
+    return {"success": True, "node": NODE_NAME, "doc": d}
+
+
+@app.get("/doc/{doc_id}/file")
+def get_doc_file(doc_id: str):
+    d = DOCS.get(doc_id)
+    if not d or not d.get("file"):
+        return JSONResponse({"success": False, "error": "no such document"}, status_code=404)
+    path = os.path.abspath(os.path.join(DOCS_DIR, d["file"]))
+    if not path.startswith(DOCS_DIR + os.sep) or not os.path.exists(path):
+        return JSONResponse({"success": False, "error": "file missing"}, status_code=404)
+    return FileResponse(path, media_type=d.get("mime") or "application/octet-stream")
 
 
 @app.get("/")
