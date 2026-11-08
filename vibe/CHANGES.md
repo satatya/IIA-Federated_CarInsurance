@@ -305,6 +305,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
 - **reviewed** `585bca5`: say where the zip unpacks on Windows (+3/-2 lines)
   > Windows' "Extract All" puts the zip's IIA-Part-B folder inside another folder named after the zip, so the path in the first-run steps was one level off. The README now says to unzip anywhere and cd into IIA-Part-B\mediator.
 - also changed by **reviewed(21)** `9d6c81f`: README.md
+- also changed by **reviewed(21)** `0723725`: README.md
 
 ## 17 — Phase 3 data: related tables in every agency database, and the documents
 
@@ -333,6 +334,10 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - a selection on FIRs had no plate column to restrict; with no date or place, thefts and accidents are selected on fir_vehicle, which a semi-join can restrict
   > - gender guessing drew a random number only for unknown names, so the rest of the data depended on Faker's name lists; it is now deterministic
   > - example questions are chosen from the data (an accident with two vehicles first), so every example has an answer
+- **reviewed** `299f411`: attach a document by its description only when it cites no key at all (+6/-2 lines)
+  > - reviewing the documents attached with no plate showed a recovery memo for FIR/2019/2418 and an FIR narrative for FIR/2026/3192 attached to DL53H1565, an Alto K10 with a parking challan at the same place that week: both cite an FIR the context does not hold, so they are about another vehicle
+  > - the keyless rule now needs a document with no plate, partial plate, FIR, claim, challan, policy or read number; news reports and social posts still qualify
+  > - on the 60 evaluation seeds, keyless attachments go from 9 to 4 and the precision of the integrated documents from 95.5% to 98.3%; the rankings are unchanged
 
 ## 20 — Phase 3 in the running mediator: pages, build, rehearsal
 
@@ -345,3 +350,8 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
 - **reviewed** `9d6c81f`: point the report at the vibe record; every commit since Part B (+13/-4 lines)
   > - section 8 of PHASE3_REPORT.md listed git log from b3802e9, which leaves out our own team: commit; it now starts at the last Part B commit (339edb9)
   > - the report and the READMEs now say where the same record is kept without .git: vibe/prompts, vibe/generated and vibe/CHANGES.md
+- **reviewed** `0723725`: evaluation re-run after the document fix; the report says where the truth file goes (+40/-34 lines)
+  > - EVALUATION.md and evaluation.json re-run: integrated documents 98.3% relevant, 4 attached with no key; timings move with the machine's load (the million-challan lookup 1.4 ms, reading the table 2.0 s)
+  > - PHASE3_REPORT.md and README.md carry those numbers, a real keyless example (a news report tied to FIR/2026/6853 for UP 8 TJF 2343) in place of an invented one, and the RTO's 31 Grand i10 Nios
+  > - "never shipped" said more than it meant: gt_phase3.json is in the project zip for the evaluation, but no node gets it and no question is answered from it
+  > - the README names the Phase 3 zip, IIA-Part-C.zip
