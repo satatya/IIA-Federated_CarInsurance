@@ -45,6 +45,16 @@ def _edit1(a: str, b: str) -> bool:
     return e1(a, b)
 
 
+def places_in(text: str) -> set:
+    """Localities, gantries, landmarks and roads named in a text, in their standard form."""
+    out = set()
+    for t in rdr.tokenize(text or "", specials=False):
+        for d in ("AREA", "GANTRY", "LANDMARK", "ROAD"):
+            if d in t.dicts:
+                out.add(t.dicts[d].split("|")[0])
+    return out
+
+
 def build_query(answer: Dict, store: Dict, seed: Dict) -> Dict:
     vehicles = [v for v in answer["vehicles"] if v["score"] >= 0.5][:10]
     keys = defaultdict(set)
@@ -175,22 +185,40 @@ def verify(doc: Dict, cand: Dict, answer: Dict, store: Dict, ctx: integrate.Cont
             about.update(p["vehicles"][:2])
     # the vehicle it describes, against the vehicle it seems to be about
     std = rdr.standardise_vehicle(text[:400])
-    agree = disagree = False
-    for p in list(about):
-        v = vehicles.get(p, {})
-        if std.get("model") and v.get("model"):
-            if std["model"] == v["model"]:
-                agree = True
-            else:
-                disagree = True
-    if agree:
-        score += 0.25
-        evidence.append(f"describes a {std.get('model')}, as registered")
-    if disagree and not agree:
-        score -= 0.6
-        evidence.append(f"describes a {std.get('model')}, not the registered model")
-    # dated near an event of that vehicle
     created = _day(doc.get("created_at"))
+    if not about and std.get("model") and created:
+        # No key at all (a news report rarely prints the plate): the same model,
+        # at a place where that vehicle had an event, within a week of it.
+        doc_places = places_in(text)
+        for v in answer["vehicles"]:
+            if v["score"] < 0.5 or v.get("model") != std["model"]:
+                continue
+            for e in answer["timeline"]:
+                if v["plate"] not in e["plates"] or e["kind"] not in ("fir", "claim", "challan", "sighting"):
+                    continue
+                when = _day(e["when"])
+                if not when or abs((created - when).days) > 7:
+                    continue
+                shared = doc_places & places_in(f"{e['title']} {e['detail'] or ''}")
+                if shared:
+                    about.add(v["plate"])
+                    score += 0.95
+                    evidence.append(f"no plate, but a {std['model']} at {sorted(shared)[0]}, "
+                                    f"{abs((created - when).days)} day(s) from: {e['title']}")
+                    break
+            if about:
+                break
+    doc_models = set(std.get("models") or [])
+    known = [vehicles[p]["model"] for p in about if vehicles.get(p, {}).get("model")]
+    if doc_models and known:
+        same = doc_models & set(known)
+        if same:
+            score += 0.25
+            evidence.append(f"describes a {sorted(same)[0]}, as registered")
+        else:
+            score -= 0.6
+            evidence.append(f"describes a {sorted(doc_models)[0]}, not the registered {known[0]}")
+    # dated near an event of that vehicle
     if created and about:
         days = []
         for e in answer["timeline"]:

@@ -77,6 +77,10 @@ class LocalNodes:
 
     def __init__(self, here: str = HERE):
         self.here = here
+        # which mediator folder a running node belongs to: a node left running by
+        # another copy (a rehearsal, an old unzip) holds other data and is never reused
+        import hashlib
+        self.instance = hashlib.sha1(os.path.abspath(here).encode()).hexdigest()[:10]
         self.procs: Dict[str, subprocess.Popen] = {}
         self.urls: Dict[str, str] = {}
         self.errors: Dict[str, str] = {}
@@ -89,7 +93,7 @@ class LocalNodes:
     def _healthy(self, name: str) -> bool:
         try:
             r = requests.get(self.url(name) + "/health", timeout=1.5)
-            return r.ok and r.json().get("node") == name
+            return r.ok and r.json().get("node") == name and r.json().get("instance") == self.instance
         except Exception:                                           # noqa: BLE001
             return False
 
@@ -105,7 +109,7 @@ class LocalNodes:
                 self.urls[name] = self.url(name)
                 return self.urls[name]
             env = dict(os.environ)
-            env.update({"NODE_NAME": name, "NODE_DB": db, "NODE_MIN_ROWS": "1",
+            env.update({"NODE_NAME": name, "NODE_DB": db, "NODE_MIN_ROWS": "1", "NODE_INSTANCE": self.instance,
                         "NODE_DOCS": os.path.join(self.here, "phase3_docs", name),
                         "NODE_LOG": os.path.join(self.here, "logs", f"node-{name}.log"),
                         "NODE_MANIFEST": os.path.join(self.here, "manifest.json")})
@@ -231,18 +235,28 @@ def selection_predicates(seed: Dict) -> List[Dict]:
         preds.append({"node": node, "anchor": a, "plate_col": plate_col, "label": label})
 
     pl = place_terms()
+    timed_for = lambda intent: (since or until) and (bound is None or bound == intent)   # noqa: E731
     if "theft" in intents:
-        where = [["offence_head", "=", "Motor vehicle theft"]]
-        if "recovery" in intents:
-            where.append(["case_status", "=", "Vehicle recovered"])
-        for t in pl:
-            where.append(["occurrence_place", "like", t])
-        add("police", "fir", where, "thefts" + (f" in {', '.join(pl)}" if pl else ""), intent="theft")
+        if pl or timed_for("theft") or "recovery" in intents:
+            where = [["offence_head", "=", "Motor vehicle theft"]]
+            if "recovery" in intents:
+                where.append(["case_status", "=", "Vehicle recovered"])
+            for t in pl:
+                where.append(["occurrence_place", "like", t])
+            add("police", "fir", where, "thefts" + (f" in {', '.join(pl)}" if pl else ""), intent="theft")
+        else:
+            # no date or place on the theft: ask the FIR's vehicle list, which has a plate a semi-join can restrict
+            add("police", "fir_vehicle", [["vehicle_role", "=", "Stolen vehicle"]], "stolen vehicles (FIRs)",
+                plate_col="vehicle_no", timed=False, intent="theft")
     if "accident" in intents:
-        where = [["offence_head", "like", "rash driving"]]
-        for t in pl:
-            where.append(["occurrence_place", "like", t.split(" ")[0] if place and place["type"] == "gantry" else t])
-        add("police", "fir", where, "accidents" + (f" near {', '.join(pl)}" if pl else ""), intent="accident")
+        if pl or timed_for("accident"):
+            where = [["offence_head", "like", "rash driving"]]
+            for t in pl:
+                where.append(["occurrence_place", "like", t.split(" ")[0] if place and place["type"] == "gantry" else t])
+            add("police", "fir", where, "accidents" + (f" near {', '.join(pl)}" if pl else ""), intent="accident")
+        else:
+            add("police", "fir_vehicle", [["vehicle_role", "in", ["Offending vehicle", "Victim vehicle"]]],
+                "vehicles in accidents (FIRs)", plate_col="vehicle_no", timed=False, intent="accident")
     if "challan" in intents:
         where = []
         st = status.get("challan")
@@ -309,6 +323,7 @@ class Federator:
     def __init__(self, nodes: Phase3Nodes, ref, partb=None):
         self.nodes, self.ref, self.partb = nodes, ref, partb
         self.pool = ThreadPoolExecutor(8)
+        self.req_overrides: Dict = {}            # evaluate.py switches relevance control off with this
 
     # ---- one round of parallel calls ----
     def _context_calls(self, requests_by_node: Dict[str, Dict], round_no: int, qid: str, trace: List):
@@ -346,6 +361,8 @@ class Federator:
     def _request(self, node: str, anchors: List[Dict], seed: Dict, qid: str, round_no: int, **over) -> Dict:
         req = dict(CONTEXT_REQ)
         req.update(over)
+        if round_no >= 1:
+            req.update(self.req_overrides)
         req.update({"query_id": qid, "round": round_no, "anchors": anchors, "keymap": KEYMAP.get(node, {}),
                     "terms": self._terms(seed), "window": seed.get("window")})
         return req
@@ -390,21 +407,24 @@ class Federator:
             if plates is not None and p["plate_col"]:
                 anchor["where"] = list(anchor["where"]) + [[p["plate_col"], "plate_in", sorted(plates)]]
                 restricted = True
-            anchor["cap"] = 400
-            req = self._request(p["node"], [anchor], seed, qid, 0, hops=1, limit=400, min_score=0.1)
+            anchor["cap"] = 2000
+            req = self._request(p["node"], [anchor], seed, qid, 0, hops=1, limit=2000, min_score=0.1,
+                                keys_only=True, nearest_keys=True)
             started = time.perf_counter()
             try:
                 res = self.nodes.call(p["node"], "POST", "/context", req)
             except Exception as exc:                                # noqa: BLE001
                 steps.append({"step": "select", "node": p["node"], "label": p["label"], "error": str(exc)})
                 continue
-            found = self._selected_plates(p["node"], res)
+            found = {plate_text.normalise(k["value"]) or k["value"] for k in res.get("keys", {}).get("plate", [])}
+            found = {x for x in found if any(ch.isdigit() for ch in x)}
             before = len(plates) if plates is not None else None
             plates = found if plates is None else (plates & found)
             st = res.get("stats", {})
             steps.append({"step": "select", "node": p["node"], "label": p["label"], "matched": n,
                           "restricted_by": before, "semi_join": restricted, "plates_found": len(found),
-                          "plates_kept": len(plates), "rows_shipped": st.get("rows_returned"),
+                          "plates_kept": len(plates), "rows_shipped": len(found),
+                          "examined": st.get("rows_examined"),
                           "ms": round((time.perf_counter() - started) * 1000, 1)})
             if not plates:
                 break

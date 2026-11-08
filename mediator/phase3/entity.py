@@ -56,6 +56,17 @@ FS_PARAMS = {
 }
 T_UPPER, T_LOWER = 6.0, 0.0
 
+_FITTED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fs_params.json")
+if os.path.exists(_FITTED):                      # written by evaluate.fit_fs from the training half
+    try:
+        import json as _json
+        with open(_FITTED) as _fh:
+            _fit = _json.load(_fh)
+        FS_PARAMS.update({k: v for k, v in _fit.get("params", {}).items() if k in FS_PARAMS})
+        T_UPPER, T_LOWER = _fit.get("t_upper", T_UPPER), _fit.get("t_lower", T_LOWER)
+    except Exception:                            # noqa: BLE001
+        pass
+
 
 def _name_sim(a: str, b: str) -> float:
     # the node's comparator, so mediator and node agree on what "similar" is

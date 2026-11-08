@@ -254,10 +254,12 @@ SPECIAL = [
     ("PHONE", re.compile(r"(?<!\d)(?:\+?91[\s\-]?|0)?[6-9]\d{4}[\s\-]?\d{5}(?!\d)")),
     ("DATE", re.compile(r"\b\d{1,2}[/\.-]\d{1,2}[/\.-](?:19|20)?\d{2}\b")),
     ("DATE", re.compile(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b")),
-    ("MONEY", re.compile(r"(?:Rs\.?|INR|₹)\s?[\d,]+", re.I)),
+    ("MONEY", re.compile(r"(?:\b(?:Rs\.?|INR)|₹)\s?\d[\d,]*", re.I)),
 ]
-WORD = re.compile(r"[A-Za-z]{1,2}-\d+(?![A-Za-z])|[A-Za-z]+(?:[/'][A-Za-z]+)?|\d+(?:[/-][A-Za-z0-9]+)?|"
-                  r"[A-Za-z]+\d+[A-Za-z0-9]*|#|,")
+# Order matters: a block-and-house ("B-604", "T2-503") and a letters-then-digits
+# token ("i10", "XUV700", "T4") must be tried before plain words would split them.
+WORD = re.compile(r"[A-Za-z]{1,2}\d?-\d+(?![A-Za-z])|[A-Za-z]+\d+[A-Za-z0-9]*|[A-Za-z]+(?:[/'][A-Za-z]+)?|"
+                  r"\d+[A-Za-z][A-Za-z0-9]*|\d+(?:[/-][A-Za-z0-9]+)?|#|,")
 
 
 def tokenize(text: str, lex: Lexicon = LEX, specials: bool = True) -> List[Token]:
@@ -312,6 +314,8 @@ def tokenize(text: str, lex: Lexicon = LEX, specials: bool = True) -> List[Token
             i = best_j
         else:
             tok.dicts = dict(lex.lookup(re.findall(r"[a-z0-9]+", tok.low)))
+            if tok.text == "#":
+                tok.dicts = {"HOUSE_MARK": "House No"}           # '#533': the number sign is a house marker
             out.append(tok)
             i += 1
     return out
@@ -379,6 +383,10 @@ def _test(tokens, i, test) -> bool:
         return v is None or re.search(val, str(v)) is None
     if op == "startswith":
         return v is not None and str(v).startswith(val)
+    if op == "empty":
+        return isinstance(v, set) and not v
+    if op == "notempty":
+        return isinstance(v, set) and bool(v)
     if op == "none":
         return v is None
     if op == "some":
@@ -393,8 +401,10 @@ def _test(tokens, i, test) -> bool:
 def describe_test(test) -> str:
     feat, op, val = test
     words = {"has": "has dictionary", "hasany": "has one of", "nothas": "lacks dictionary", "re": "matches",
-             "notre": "does not match", "none": "is absent", "some": "is present"}
-    return f"{feat} {words.get(op, op)} {'' if op in ('none', 'some') else json.dumps(val)}".strip()
+             "notre": "does not match", "none": "is absent", "some": "is present", "empty": "is in no dictionary",
+             "notempty": "is in some dictionary"}
+    shown = "" if op in ("none", "some", "empty", "notempty") else json.dumps(sorted(val) if isinstance(val, set) else val)
+    return f"{feat} {words.get(op, op)} {shown}".strip()
 
 
 class RDRTree:
@@ -508,8 +518,8 @@ def _address_tree() -> Dict:
       R("A6", [["dicts", "hasany", ["HOUSE_MARK", "FLAT_MARK"]]], "MARKER", "H.No. 123 / Flat 304", else_=
       R("A7", [["shape", "in", ["^", "X"]], ["prev.dicts", "hasany", ["HOUSE_MARK", "FLAT_MARK"]]], "HOUSE",
         "H.No. 123: the number after a house marker", else_=
-      R("A8", [["text", "re", r"^\d+[/-][A-Za-z]{1,2}$|^[A-Za-z]{1,2}[/-]\d+$"]], "HOUSE_BLOCK",
-        "617/F or B-604: house and block in one token", else_=
+      R("A8", [["text", "re", r"^\d+[/-][A-Za-z]{1,2}\d?$|^[A-Za-z]{1,2}\d?[/-]\d+$"]], "HOUSE_BLOCK",
+        "617/F, B-604, T2-503, 305/T4: house and block (or tower) in one token", else_=
       R("A9", [["dicts", "has", "BLOCK_MARK"]], "MARKER", "Block C / C Blk", else_=
       R("A10", [["text", "re", r"^[A-Za-z]{1,2}\d?$"], ["prev.dicts", "has", "BLOCK_MARK"]], "BLOCK", "Block C",
         else_=
@@ -598,11 +608,11 @@ def _question_tree() -> Dict:
             "STOP", "'to' and 'from' are time words only before a date"), else_=
       R("Q14", [["dicts", "has", "BODY"]], "BODY", "stolen bikes", else_=
       R("Q15", [["dicts", "has", "NAME_CUE"]], "NAME_CUE", "challans of Vihaan Chaudhry", else_=
-      R("Q16", [["shape", "in", ["Aa", "AA", "a"]], ["prev.tag", "in", ["NAME_CUE", "PERSON"]], ["dicts", "==", set()]],
+      R("Q16", [["shape", "in", ["Aa", "AA", "a"]], ["prev.tag", "in", ["NAME_CUE", "PERSON"]], ["dicts", "empty", None]],
         "PERSON", "owned by Siddharth Prasad", except_=
           R("Q16a", [["shape", "==", "a"], ["prev.tag", "==", "PERSON"], ["len", "<", 3]], "STOP", "short lower-case words end a name"),
         else_=
-      R("Q17", [["shape", "==", "Aa"], ["next.shape", "==", "Aa"], ["dicts", "==", set()], ["next.dicts", "==", set()]],
+      R("Q17", [["shape", "==", "Aa"], ["next.shape", "==", "Aa"], ["dicts", "empty", None], ["next.dicts", "empty", None]],
         "PERSON", "Siddharth Prasad's car: two capitalised unknown words", else_=
       R("Q18", [["dicts", "has", "STOP"]], "STOP", "show me / the / of", else_=
       R("Q19", [["kind", "==", "NUM"]], "NUM", "last 30 days"))))))))))))))))))))
@@ -690,7 +700,7 @@ def elementise_address(text: Optional[str], rules: RuleBase = None) -> Dict:
             pending = []
             continue
         if tag == "HOUSE_BLOCK":
-            m = re.match(r"^(\d+)[/-]([A-Za-z]{1,2})$", t.text) or re.match(r"^([A-Za-z]{1,2})[/-](\d+)$", t.text)
+            m = re.match(r"^(\d+)[/-]([A-Za-z]{1,2}\d?)$", t.text) or re.match(r"^([A-Za-z]{1,2}\d?)[/-](\d+)$", t.text)
             if m:
                 a, b = m.groups()
                 house, block = (a, b) if a.isdigit() else (b, a)
@@ -752,8 +762,10 @@ def standardise_vehicle(text: Optional[str], rules: RuleBase = None) -> Dict:
         return {}
     tokens = tokenize(text, specials=False)
     rules.trees["VEHICLE"].label(tokens)
-    out: Dict[str, Any] = {}
+    out: Dict[str, Any] = {"models": []}
     for t in tokens:
+        if t.tag == "MODEL" and t.dicts.get("MODEL") not in out["models"]:
+            out["models"].append(t.dicts.get("MODEL"))
         if t.tag == "MODEL" and "model" not in out:
             out["model"] = t.dicts.get("MODEL")
         elif t.tag == "MAKE" and "make" not in out:

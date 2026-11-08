@@ -55,12 +55,14 @@ class Person:
 
 
 def guess_gender(rng: random.Random, name: str) -> str:
+    """From the name lists, else from the ending. Draws no random number, so the
+    rest of the generated data does not depend on which names a list holds."""
     first = name.split()[0]
     if first in _MALE and first not in _FEMALE:
         return "M"
     if first in _FEMALE and first not in _MALE:
         return "F"
-    return "F" if first.lower().endswith(("a", "i", "ee")) and rng.random() < 0.7 else "M"
+    return "F" if first.lower().endswith(("a", "i", "ee", "ika", "ita")) else "M"
 
 
 def _mobile(rng: random.Random) -> str:

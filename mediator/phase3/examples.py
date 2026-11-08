@@ -34,7 +34,8 @@ def pick(here: str = HERE) -> List[Dict]:
         v = vehicles[p]
         return (bool(v.get("firs")) + bool(v.get("claims")) + bool(v.get("challans")) + bool(v.get("inspections"))
                 + bool(v.get("policies")), len(v.get("owners", [])), len(v.get("challans", [])))
-    acc = [p for p, v in vehicles.items() if any(g3["firs"].get(f, {}).get("kind") == "accident" for f in v.get("firs", []))
+    acc = [p for p, v in vehicles.items() if any(g3["firs"].get(f, {}).get("kind") == "accident"
+                                                    and len(g3["firs"][f]["vehicles"]) > 1 for f in v.get("firs", []))
            and v.get("claims")]
     if acc:
         p = max(acc, key=richness)
