@@ -480,7 +480,7 @@ mediator/                  the mediator (Lucifer's laptop)
   static/                  the UI (React, vendored: no internet needed)
   dist/                    one zip per teammate's node
 node/                      the node code, standalone
-vibe/                      prompts, generated snapshots, CHANGES.md (rubric 3)
+vibe/                      prompts, generated snapshots, CHANGES.md (Part B rubric 3, Phase 3 rubric 4)
 docs/part-a/               Part A's README, runbook and report
 PARTB_REPORT.md            Part B's written justification
 PHASE3_REPORT.md           Phase 3's written justification

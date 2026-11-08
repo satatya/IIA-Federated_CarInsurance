@@ -1,4 +1,4 @@
-# Vibe-coding record (rubric item 3)
+# Vibe-coding record (Part B rubric item 3, Phase 3 rubric item 4)
 
 Part B was built by prompting an AI coding assistant (Claude) module by module.
 This folder is the evidence the instructor asked for: the prompt, the code it

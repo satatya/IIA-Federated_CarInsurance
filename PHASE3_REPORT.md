@@ -442,17 +442,26 @@ labels:
 | `generated(17)` | Phase 3 data: the new tables, the expansion, the documents |
 | `generated(18)` | pushdown at the nodes: `/context`, `/search`, the document index |
 | `generated(19)` | the mediator's half: RDR, questions, rounds, entity matching, documents |
-| `reviewed(18)`, `reviewed(19)` | what testing showed and what was changed; each message says why |
+| `reviewed(18)`, `reviewed(19)`, `reviewed(21)` | what testing and review showed, and what was changed; each message says why |
 | `generated(20)` | the pages, the build command, the rehearsal checks |
 | `generated(21)` | the evaluation, this report and the README |
 
 To see them:
 
 ```
-git log --oneline b3802e9..HEAD      # every Phase 3 commit
+git log --oneline 339edb9..HEAD      # every commit since Part B
 git show af81ec2                     # one change after testing, with its reason
 git diff c73427a b926b49 -- mediator/phase3/rdr.py   # generated vs reviewed, one file
 ```
+
+The same record is kept in `vibe/`, so it survives without the `.git`
+folder:
+
+- `vibe/prompts/00-request-phase3.md` summarises the request;
+- `vibe/prompts/17-*.md` to `21-*.md` give the scope of each step (there was
+  no separate prompt per step);
+- `vibe/generated/17-*` to `21-*` hold the files exactly as generated;
+- `vibe/CHANGES.md` lists every reviewed change with its reason.
 
 The `reviewed` commits record testing that changed the code. Examples:
 
