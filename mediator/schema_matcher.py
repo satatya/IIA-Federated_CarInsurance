@@ -361,6 +361,24 @@ class _SemanticScorer:
 # Reflection
 # ======================================================================
 
+# Phase 3 gave every agency several related tables. Part A's GAV mapping maps
+# each source to ONE relation, the agency's register; the other tables are
+# reached through context discovery at the node (phase3), not through this
+# mapping. Without this filter a new table could outscore the register and
+# silently change what every Part A query reads.
+try:
+    from phase3.schema import LEGACY as _LEGACY_TABLES
+except Exception:                                                   # noqa: BLE001
+    _LEGACY_TABLES = {}
+
+
+def _legacy_only(source, tables):
+    keep = _LEGACY_TABLES.get(source)
+    if keep and keep in tables:
+        return {keep: tables[keep]}
+    return tables
+
+
 def reflect(db_sources=None, db_dir="."):
     """Read table and column metadata, with types, from every source.
     
@@ -392,7 +410,7 @@ def reflect(db_sources=None, db_dir="."):
                         for col in columns
                     ]
                 if tables:
-                    schemas[source] = tables
+                    schemas[source] = _legacy_only(source, tables)
                     print(f"  {source}: schema fetched from node at {client.base_url}")
                     continue
                 print(f"  Warning: {source} node reported no tables")
@@ -411,7 +429,7 @@ def reflect(db_sources=None, db_dir="."):
                 {"name": col["name"], "kind": _sql_kind(col["type"])}
                 for col in inspector.get_columns(table)
             ]
-        schemas[source] = tables
+        schemas[source] = _legacy_only(source, tables)
         engine.dispose()
     return schemas
 

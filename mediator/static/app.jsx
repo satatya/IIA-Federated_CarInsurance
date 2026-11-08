@@ -1537,6 +1537,10 @@ function App() {
 
     const tabs = [
         { id: 'dashboard', label: 'Dashboard' },
+        { id: 'p3search', label: 'Context Search', p3: true },
+        { id: 'p3schema', label: 'Linked Schema', p3: true },
+        { id: 'p3rules', label: 'Rules (RDR)', p3: true },
+        { id: 'p3eval', label: 'Phase 3 Results', p3: true },
         { id: 'match', label: 'Plate Match', partb: true },
         { id: 'quality', label: 'Data Quality', partb: true },
         { id: 'camera', label: 'Camera Reads', partb: true },
@@ -1570,7 +1574,11 @@ function App() {
         case 'quality': content = <DataQualityPage onNavigate={navigate} toast={addToast} />; break;
         case 'camera': content = <CameraReadsPage onNavigate={navigate} toast={addToast} />; break;
         case 'algorithm': content = <AlgorithmPage />; break;
-        case 'vibe': content = <VibePage />; break;
+        // case 'vibe': content = <VibePage />; break;
+        case 'p3search': content = <P3SearchPage toast={addToast} />; break;
+        case 'p3schema': content = <P3SchemaPage toast={addToast} />; break;
+        case 'p3rules': content = <P3RulesPage toast={addToast} />; break;
+        case 'p3eval': content = <P3EvalPage />; break;
         default: content = <DashboardPage onNavigate={navigate} toast={addToast} />;
     }
 
@@ -1582,13 +1590,13 @@ function App() {
                 <div className="header-inner">
                     <div className="header-brand" style={{ cursor: 'pointer' }} onClick={() => navigate('dashboard')}>
                         <h1><span>MoT</span> Vehicle Status</h1>
-                        <span className="header-subtitle">GAV Mediator &mdash; Part B</span>
+                        <span className="header-subtitle">GAV Mediator &mdash; Part C</span>
                     </div>
                     <nav className="header-nav">
                         {tabs.map(t => (
                             <button
                                 key={t.id}
-                                className={`nav-btn ${page === t.id ? 'active' : ''} ${t.partb ? 'nav-partb' : ''}`}
+                                className={`nav-btn ${page === t.id ? 'active' : ''} ${t.partb ? 'nav-partb' : ''} ${t.p3 ? 'nav-p3' : ''}`}
                                 onClick={() => navigate(t.id)}
                             >{t.label}</button>
                         ))}
@@ -1599,7 +1607,7 @@ function App() {
             <main className="main-content">{content}</main>
 
             <footer className="footer">
-                CSE656 Information Integration &amp; Application &mdash; IIIT Delhi &nbsp;|&nbsp; Group 4 &nbsp;|&nbsp; Part A: data integration &nbsp;&middot;&nbsp; Part B: entity matching and cleansing under noise
+                CSE656 Information Integration &amp; Application &mdash; IIIT Delhi &nbsp;|&nbsp; Group 4 &nbsp;|&nbsp; Part A: data integration &nbsp;&middot;&nbsp; Part B: entity matching and cleansing under noise &nbsp;&middot;&nbsp; Part C: context across databases, and documents
             </footer>
         </>
     );

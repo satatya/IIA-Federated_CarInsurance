@@ -67,6 +67,7 @@ load_dotenv(os.path.join(HERE, ".env"))
 _mapping: dict = {}
 _mediator: Optional[GAVMediator] = None
 _partb = None                       # Part B: matcher + cleansing (partb.PartB)
+_phase3 = None                      # Phase 3: pushdown, context discovery, documents (phase3.api.Phase3)
 
 
 # ======================================================================
@@ -179,6 +180,22 @@ def _start_partb():
         print(f"\nPart B unavailable: {type(exc).__name__}: {exc}")
 
 
+def _start_phase3():
+    """Start the node processes this laptop runs (camera, MoT, web, and any agency
+    .env names no URL for); the teammates' nodes are reached at their URLs."""
+    global _phase3
+    try:
+        from phase3.api import Phase3
+        _phase3 = Phase3(HERE, partb=lambda: _partb)
+        _phase3.start()
+        remote = [n for n in ("rto", "insurance", "police") if _phase3.nodes.is_remote(n)]
+        print(f"\nPhase 3 ready: pushdown to {', '.join(remote) or 'no remote nodes'}"
+              f"{' (remote)' if remote else ''}; local node processes starting for the rest")
+    except Exception as exc:                                       # noqa: BLE001
+        _phase3 = None
+        print(f"\nPhase 3 unavailable: {type(exc).__name__}: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _mapping, _mediator
@@ -190,8 +207,11 @@ async def lifespan(app: FastAPI):
     print(f"\nLinkage index built: {totals.get('canonical_marks')} canonical marks, "
           f"{totals.get('known_marks')} known, {totals.get('orphan_marks')} unattributable")
     _start_partb()
+    _start_phase3()
     print("\nReady on http://127.0.0.1:8000  (docs at /docs)\n")
     yield
+    if _phase3 is not None:
+        _phase3.stop()
     if _mediator:
         _mediator.close()
     print("\nShut down")
@@ -208,6 +228,8 @@ app = FastAPI(
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+from phase3.api import make_router as _phase3_router                        # noqa: E402
+app.include_router(_phase3_router(lambda: _phase3))
 os.makedirs(FRAMES_DIR, exist_ok=True)
 app.mount("/frames", StaticFiles(directory=FRAMES_DIR), name="frames")
 

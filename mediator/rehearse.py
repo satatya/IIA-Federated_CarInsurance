@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Dress rehearsal of the Part B evaluation, on one laptop, through the real
-federated setup.
+Dress rehearsal of the evaluation (Part B and Phase 3), on one laptop, through
+the real federated setup.
 
     python rehearse.py          (from the mediator folder; about five minutes)
     python rehearse.py --keep   (leave the cluster running afterwards, to look around)
@@ -12,8 +12,8 @@ What it does:
    each node on its own port with its own write token, as a teammate would.
 2. Copies this mediator folder next to them, writes a .env pointing at the
    nodes, and starts it.
-3. Runs every check the instructor can ask for. Each prints PASS or FAIL with
-   the evidence.
+3. Runs every check the instructor can ask for, Part B's and Phase 3's. Each
+   prints PASS or FAIL with the evidence.
 
 Nothing in this folder changes: the nodes and the mediator run on copies.
 Every process it started is stopped at the end, even after a failure.
@@ -57,6 +57,25 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def free_port_block(n: int = 6) -> int:
+    """A base port with n free ports after it, for the node processes the mediator starts itself."""
+    for _ in range(50):
+        base = random.randint(20000, 40000)
+        try:
+            socks = []
+            for i in range(n):
+                s = socket.socket()
+                s.bind(("127.0.0.1", base + i))
+                socks.append(s)
+            for s in socks:
+                s.close()
+            return base
+        except OSError:
+            for s in socks:
+                s.close()
+    return 28101
 
 
 def clean_env() -> Dict[str, str]:
@@ -134,6 +153,7 @@ class Cluster:
     def start_mediator(self):
         env = clean_env()
         env.setdefault("IIA_MATCHER_MODE", "lexical")
+        env["P3_PORT_BASE"] = str(free_port_block())      # Phase 3's local nodes, clear of a running mediator
         log = open(os.path.join(self.root, "mediator.log"), "ab")
         self.procs["mediator"] = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1",
@@ -141,6 +161,8 @@ class Cluster:
             cwd=self.mediator_dir, env=env, stdout=log, stderr=subprocess.STDOUT)
         wait_for(f"{self.url('mediator')}/health", 240, lambda d: d.get("status") == "healthy")
         wait_for(f"{self.url('mediator')}/api/v2/status", 240, lambda d: d.get("ready") and not d.get("warming"))
+        wait_for(f"{self.url('mediator')}/api/v3/status", 120,
+                 lambda d: all(v.get("ok") for v in d.get("nodes", {}).values()))
 
     # ---- stopping -----------------------------------------------------------
     def stop(self, name: str):
@@ -267,6 +289,104 @@ def check_federation(api: API, rep: Report):
     rep.check("Federation: three remote nodes answer, one build id",
               remote == sorted(NODES) and not fed["unreachable"] and fed["build_consistent"],
               f"remote {remote}, unreachable {fed['unreachable']}, build ids {fed['build_ids']}")
+
+
+# ======================================================================
+# Phase 3: context across the databases, and the documents
+# ======================================================================
+
+def p3_examples() -> List[Dict]:
+    with open(os.path.join(HERE, "phase3", "examples.json")) as fh:
+        return json.load(fh)
+
+
+def check_phase3(api: API, rep: Report):
+    from phase3.evaluate import LOOKUP, Truth
+    truth = Truth(HERE)
+    ex = {e["q"].split()[0].lower() + ":" + str(i): e["q"] for i, e in enumerate(p3_examples())}
+    qs = list(ex.values())
+    # 1. tables and FK-PK edges, from the nodes themselves
+    sizes, edges, discovered = {}, {}, []
+    for n in ("rto", "insurance", "police", "camera", "mot"):
+        g = api.get(f"/api/v3/graph/{n}")
+        sizes[n], edges[n] = len(g["tables"]), len(g["edges"])
+        discovered += [f"{n}: {e['from']}.{e['from_col']} -> {e['to']}.{e['to_col']}" for e in g["edges"]
+                       if e["kind"] == "discovered"]
+    rep.check("Phase 3: every agency database has 4+ tables joined by FK-PK",
+              all(v >= 4 for v in sizes.values()) and all(v >= 3 for v in edges.values()),
+              f"tables {sizes}; FK-PK edges {edges}")
+    rep.check("Phase 3: a node discovers an undeclared foreign key from its own data",
+              any("case_ref -> fir.fir_no" in d for d in discovered), "; ".join(discovered))
+    st = api.get("/api/v3/status")["nodes"]
+    where = {n: (v["where"], v["ok"]) for n, v in st.items()}
+    rep.check("Phase 3: the three agencies answer from their own machines, camera/MoT/web from local node processes",
+              all(st[n]["ok"] and st[n]["where"] == "teammate's laptop" for n in NODES)
+              and all(st[n]["ok"] and st[n]["where"] == "this laptop" for n in ("camera", "mot", "web")),
+              f"{where}")
+    # 2. one plate, federated, context beyond it, related to it
+    q = qs[0]
+    res = api.post("/api/v3/ask", {"question": q})
+    seed = res["seed_keys"]["plate"][0]
+    others = [v["plate"] for v in res["vehicles"] if v["plate"] != seed]
+    ok_calls = all(e.get("ok") for e in res["trace"] if e.get("round", 0) >= 1)
+    st_ = res["stats"]
+    rep.check(f"Phase 3: '{q}' is pushed to the nodes and the context grows beyond the plate",
+              len(res["rounds"]) >= 2 and others and ok_calls and st_["rows_shipped"] * 50 < st_["rows_held_by_nodes"]["total"],
+              f"{len(res['rounds'])} rounds, {st_['calls']} sub-queries, {st_['rows_shipped']} rows shipped of "
+              f"{st_['rows_held_by_nodes']['total']} held; also found {others[:3]}")
+    t1, t2 = truth.tiers(seed)
+    got = {(r["node"], r["table"], r["pk"]) for r in res["rows"] if (r["node"], r["table"]) not in LOOKUP}
+    prec = len(got & (t1 | t2)) / len(got) if got else 0
+    rec = len(got & t1) / len(t1) if t1 else 0
+    rep.check("Phase 3: the accumulated context is about the question (against the generator's truth)",
+              prec >= 0.85 and rec >= 0.85, f"precision {prec:.2f}, recall {rec:.2f} over {len(got)} rows")
+    docs = res["documents"]["integrated"]
+    rel = truth.doc_relevance(seed)
+    dprec = sum(1 for d in docs if d["doc_id"] in rel) / len(docs) if docs else 0
+    rep.check("Phase 3: documents searched at the nodes with the context are verified and integrated",
+              len(docs) >= 3 and dprec >= 0.8 and len({d["node"] for d in docs}) >= 2,
+              f"{len(docs)} integrated from {sorted({d['node'] for d in docs})}; {dprec:.2f} relevant; kinds "
+              f"{sorted({d['kind'] for d in docs})[:6]}")
+    # 3. no key: selection, semi-join, a condition across sources
+    q = next(x for x in qs if x.lower().startswith("stolen"))
+    res = api.post("/api/v3/ask", {"question": q})
+    steps = (res.get("selection") or {}).get("steps", [])
+    model = res["seed"]["filters"].get("model")
+    stolen = {i["vehicles"][0] for i in truth.g3["firs"].values() if i["kind"] == "theft"}
+    want = {p for p in stolen if truth.gt["vehicles"].get(p, {}).get("model") == model and p in truth.rows_of
+            and any(k[1] == "vehicle_register" for k in truth.rows_of[p])}
+    got = set(res["seed_keys"].get("plate", []))
+    rep.check(f"Phase 3: '{q}' runs as a semi-join and the cross-source condition is checked",
+              any(s.get("semi_join") for s in steps) and got == want and (res.get("relation") or {}),
+              f"steps {[(s['step'], s['node'], s.get('matched'), s.get('plates_kept')) for s in steps]}; "
+              f"found {sorted(got)} (truth {sorted(want)}); {res.get('relation')}")
+    # 4. a hit and run: partial plate + camera reads near the time and place
+    q = next((x for x in qs if x.lower().startswith("hit and run")), None)
+    if q:
+        res = api.post("/api/v3/ask", {"question": q})
+        found = [f for f in res["findings"] if f["kind"] == "possible_offender"]
+        truth_plates = {h["true_plate"] for h in truth.g3["hit_and_run"]}
+        rep.check(f"Phase 3: '{q}' -- a witness's partial plate is matched to a camera read near the time and place",
+                  any(f["plate"] in truth_plates for f in found),
+                  found[0]["text"] if found else f"no candidate; findings {[f['kind'] for f in res['findings']][:6]}")
+    # 5. an insurer's FIR reference, read by RDR, joined to the police record
+    q = next((x for x in qs if x.lower().startswith("accidents")), None)
+    if q:
+        res = api.post("/api/v3/ask", {"question": q})
+        conf = [f for f in res["findings"] if f["kind"] == "claim_fir_confirmed"]
+        rep.check(f"Phase 3: '{q}' -- the insurer's free-text FIR reference is read and joined to the police FIR",
+                  bool(conf), conf[0]["text"] if conf else "no claim tied to an FIR")
+    # 6. knowledge acquisition: a rule for a misread case changes that case only
+    case = "is it fine if my challan was paid?"
+    before = [t for t in api.get("/api/v3/parse", q=case)["tokens"] if t["text"] == "fine"][0]["tag"]
+    api.post("/api/v3/rdr/rule", {"tree": "QUESTION", "at": "Q3d", "branch": "else",
+                                  "tests": [["low", "==", "fine"], ["prev.low", "==", "it"]], "then": "STOP",
+                                  "because": case})
+    after = [t for t in api.get("/api/v3/parse", q=case)["tokens"] if t["text"] == "fine"][0]["tag"]
+    other = [t for t in api.get("/api/v3/parse", q="pending fines of stolen cars")["tokens"] if t["text"] == "fines"][0]["tag"]
+    rep.check("Phase 3: an RDR exception added for a misread question fixes it and leaves other questions alone",
+              before.startswith("INTENT") and after == "STOP" and other.startswith("INTENT"),
+              f"'fine' in '{case}': {before} -> {after}; 'fines' in 'pending fines of stolen cars' stays {other}")
 
 
 def check_matching(api: API, rep: Report, examples: List[Dict]):
@@ -625,6 +745,7 @@ def main(argv=None) -> int:
         examples = misread_examples(cluster.mediator_dir)
         steps = [
             ("federation", lambda: check_federation(api, rep)),
+            ("phase 3", lambda: check_phase3(api, rep)),
             ("matching", lambda: check_matching(api, rep, examples)),
             ("cleansing", lambda: check_cleansing(api, rep)),
         ]

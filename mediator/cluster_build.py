@@ -112,6 +112,9 @@ def package_nodes(manifest, per_source, local=DEFAULT_LOCAL, dist_dir: str = "di
         else:
             os.makedirs(out, exist_ok=True)
         shutil.copy2(os.path.join(HERE, spec["db"]), os.path.join(out, spec["db"]))
+        docs = os.path.join(HERE, "phase3_docs", name)
+        if os.path.isdir(docs):            # Phase 3: the agency's own documents and their index
+            shutil.copytree(docs, os.path.join(out, "docs"))
 
         node_manifest = dict(manifest)
         node_manifest["node"] = name
@@ -135,12 +138,16 @@ exec ./setup_and_run.sh
 """)
         os.chmod(os.path.join(out, "START.sh"), 0o755)
 
+        p3 = manifest.get("phase3") or {}
+        tables = (p3.get("tables") or {}).get(name)
         with open(os.path.join(out, "WHICH-NODE.txt"), "w") as fh:
             fh.write(f"""{spec['title']}  --  node "{name}"
 
 Database : {spec['db']}  ({per_source[name]['rows']} rows in {spec['table']})
 Build id : {build_id}
-
+""" + (f"""Phase 3  : {len(tables)} tables ({', '.join(tables)}),
+           {(p3.get('documents') or {}).get(name, 0)} documents in docs/, expansion {p3.get('expansion_id')}
+""" if tables else "") + f"""
 Run START.bat (Windows) or ./START.sh (Mac/Linux).
 Everything else is in README-NODE.md.
 """)
