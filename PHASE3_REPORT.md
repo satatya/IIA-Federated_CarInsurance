@@ -4,8 +4,8 @@
 the Part A mediator and the Part B matcher and cleansing engine; both still
 run unchanged (`python rehearse.py`: 32 of 32 checks, 10 of them Phase 3's).
 Every number below comes from `python -m phase3.evaluate`, scored against
-`gt_phase3.json`, the truth the generator kept and never shipped. The full
-tables are in [`mediator/phase3/EVALUATION.md`](mediator/phase3/EVALUATION.md).*
+`gt_phase3.json`, the truth the generator kept: no node gets it, and no
+question is answered from it. The full tables are in [`mediator/phase3/EVALUATION.md`](mediator/phase3/EVALUATION.md).*
 
 ## 1. What is marked, and where it is shown
 
@@ -264,9 +264,9 @@ owners' other vehicles (tier 2). Lookup tables are left out of both counts.
 
 **A million records.** We loaded a copy of the police database with
 1,000,603 challans and ran the same `/context` sub-query for a stolen plate.
-It took **1.1 ms**, examined 44 rows, and returned 8. The plan was `SEARCH
+It took **1.4 ms**, examined 44 rows, and returned 8. The plan was `SEARCH
 challan USING INDEX p3_ix_ch_plate (<expr>=?)`. Reading the table instead
-took 1.7 s and would ship 110.7 MB. What leaves a node is bounded by the
+took 2.0 s and would ship 110.7 MB. What leaves a node is bounded by the
 request, not by the size of the database.
 
 ## 5. Rubric 3: the unstructured data, searched with the context
@@ -310,7 +310,10 @@ holds:
    A document with **no key at all** is attached when it describes the same
    model, at a place where that vehicle had an event, within a week of it.
    That is how an accident report that never printed the plate is tied to the
-   FIR.
+   FIR: "no plate, but a Harrier at Habitat Centre, 2 day(s) from: Rash
+   driving causing hurt (FIR/2026/6853)". A document that cites a plate or a
+   record number the context does not hold is about another vehicle, and is
+   never attached this way.
 4. **Verified documents are integrated.** They are attached to the vehicles
    and events they are about, and the facts they state are compared with the
    databases. A challan notice's printed status is now "Paid". An owner says
@@ -328,8 +331,8 @@ holds:
 | The nodes' ranking (keys + words) | 56.0% | 1.000 | 0.821 | 84.5% |
 | **Verified at the mediator (ours)** | **70.9%** | **1.000** | **0.997** | **100%** |
 
-- 95.5% of the documents integrated after verification are truly relevant.
-- 9 were attached with no plate or number in them at all.
+- 98.3% of the documents integrated after verification are truly relevant.
+- 4 were attached with no plate or number in them at all.
 - Words alone retrieve documents about other vehicles of the same model in
   the same city.
 - Keys alone miss documents that name no key.

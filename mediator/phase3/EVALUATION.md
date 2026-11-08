@@ -1,6 +1,6 @@
 # Phase 3 evaluation
 
-Generated 2026-11-08 04:29 by `python -m phase3.evaluate`, against `gt_phase3.json` (the generator's truth, never shipped). Data reference date 2026-10-13.
+Generated 2026-11-08 08:31 by `python -m phase3.evaluate`, against `gt_phase3.json` (the generator's truth, never shipped). Data reference date 2026-10-13.
 
 ## 1. Each database: tables and FK-PK edges
 
@@ -18,9 +18,9 @@ Declared edges come from PRAGMA foreign_key_list; discovered ones are inclusion 
 
 | Variant | Precision | Recall: the vehicle and its events | Recall: one step beyond | Rows returned | Rows shipped | Rows held by the nodes | Sub-queries | Time |
 |---|---|---|---|---|---|---|---|---|
-| pushdown with relevance control (ours) | 97.2% | 97.7% | 50.8% | 31 | 59 | 21,587 | 10 | 38 ms |
-| one round only (no 'beyond') | 98.2% | 97.7% | 12.4% | 27 | 37 | 21,587 | 5 | 16 ms |
-| no relevance control (decay 1, no threshold, no fan-out cap) | 8.8% | 98.1% | 98.2% | 678 | 798 | 21,587 | 11 | 111 ms |
+| pushdown with relevance control (ours) | 97.2% | 97.7% | 50.8% | 31 | 59 | 21,587 | 10 | 46 ms |
+| one round only (no 'beyond') | 98.2% | 97.7% | 12.4% | 27 | 37 | 21,587 | 5 | 21 ms |
+| no relevance control (decay 1, no threshold, no fan-out cap) | 8.8% | 98.1% | 98.2% | 678 | 798 | 21,587 | 11 | 141 ms |
 
 Relevant = rows truly about the vehicle (its registration, owners, policies, claims, FIRs and their parties, challans, sightings, inspections) and, one step beyond, rows about the other vehicle in its FIRs and its owners' other vehicles. Lookup tables are left out of both counts. A naive mediator ships every row held.
 
@@ -43,7 +43,7 @@ Recall is over at most the 12 vehicles the context follows. The semi-join ships 
 | the nodes' ranking (keys + words) | 56.0% | 30.9% | 1.000 | 0.821 | 84.5% | 55 |
 | verified at the mediator (ours) | 70.9% | 46.2% | 1.000 | 0.997 | 100.0% | 55 |
 
-Relevant documents: about the vehicle, its FIRs, claims or challans (grade 2) or its owners (grade 1). Of the documents integrated after verification, 95.5% are truly relevant; 9 were attached with no plate or number at all (same model, place and week).
+Relevant documents: about the vehicle, its FIRs, claims or challans (grade 2) or its owners (grade 1). Of the documents integrated after verification, 98.3% are truly relevant; 4 were attached with no plate or number at all (same model, place and week).
 
 ## 5. People matched across RTO, insurer and police (held-out half)
 
@@ -90,6 +90,6 @@ Pattern symbols as in the lecture: ^ number, K block, B building, T street, A ar
 
 | Challans | /context time | Rows examined | Rows returned | Query plan | Reading the table instead | Payload of shipping it |
 |---|---|---|---|---|---|---|
-| 1,000,603 | 1.1 ms | 44 | 8 | SEARCH challan USING INDEX p3_ix_ch_plate (<expr>=?) | 1,693 ms | 110.7 MB |
+| 1,000,603 | 1.4 ms | 44 | 8 | SEARCH challan USING INDEX p3_ix_ch_plate (<expr>=?) | 2,044 ms | 110.7 MB |
 
 The plate lookup is a B-tree search on an expression index; what leaves the node is bounded by the request, not by the size of the table.

@@ -107,7 +107,7 @@ was federated* tab shows how it was obtained.
 2. **Stolen Grand i10 Nios cars seen on cameras after the theft.** No key at
    all. *How it was federated*, card *Selection*: the police and the RTO
    first estimate how many rows match (nothing shipped); the RTO's 31 Grand
-   i10s run first, and their plates restrict the police's search (a
+   i10 Nios run first, and their plates restrict the police's search (a
    semi-join): 5 stolen. The condition "after the theft" joins two sources
    (police FIR dates, camera reads); the *Answer* tab marks the 4 that meet
    it, with findings like "seen 2 times by cameras after it was reported
@@ -132,10 +132,13 @@ was federated* tab shows how it was obtained.
    query line under the table shows exactly what was sent.
 2. *Verified and integrated*: each document comes with why it was accepted
    ("names DL64SWV3327 exactly", "cites claim CLM-...", "partial plate 'DL 2
-   G** 95**' fits DL2GXA9569", "no plate, but a Baleno at Sector 18 Road, 2
-   days from the FIR") and with the facts it states against the databases
-   (agrees, contradicts, new). Click a title: the document opens; a scanned
-   FIR or claim form shows the PDF and the text the OCR read from it.
+   G** 95**' fits DL2GXA9569") and with the facts it states against the
+   databases (agrees, contradicts, new). Click a title: the document opens; a
+   scanned FIR or claim form shows the PDF and the text the OCR read from it.
+   A news report that printed no plate is attached by what it describes: ask
+   **Everything about UP 8 TJF 2343** and the accident report shows "no
+   plate, but a Harrier at Habitat Centre, 2 day(s) from: Rash driving causing
+   hurt (FIR/2026/6853)".
 3. *Ranked by a node but not verified*: what a node returned that the
    context does not support, kept apart.
 
@@ -178,7 +181,7 @@ that id on its dashboard and on the mediator's **Federation** tab.
 
 ## 1. Mediator laptop: first run, everything local (15 minutes)
 
-You need Python 3.10 to 3.13. Unzip `IIA-Part-B-federated.zip` somewhere short
+You need Python 3.10 to 3.13. Unzip the project zip (`IIA-Part-C.zip`) somewhere short
 such as `E:\IIA\`. Windows' "Extract All" adds a folder named after the zip;
 any location works as long as you `cd` into `IIA-Part-B\mediator`.
 

@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-08 04:29",
+ "generated": "2026-11-08 08:31",
  "reference_date": "2026-10-13",
  "schema": {
   "rto": {
@@ -52,7 +52,7 @@
     "rows_held": 21587.0,
     "calls": 10.016666666666667,
     "rounds": 2.2666666666666666,
-    "ms": 38.319762100005995,
+    "ms": 46.00248705001301,
     "queries": 60
    },
    "one round only (no 'beyond')": {
@@ -64,7 +64,7 @@
     "rows_held": 21587.0,
     "calls": 5.0,
     "rounds": 1.0,
-    "ms": 16.4708247833308,
+    "ms": 21.463215800004793,
     "queries": 60
    },
    "no relevance control (decay 1, no threshold, no fan-out cap)": {
@@ -76,7 +76,7 @@
     "rows_held": 21587.0,
     "calls": 11.45,
     "rounds": 2.5833333333333335,
-    "ms": 110.70105748334147,
+    "ms": 141.3959916166656,
     "queries": 60
    }
   }
@@ -169,8 +169,8 @@
     "r20": 1.0,
     "queries": 55
    },
-   "_integrated_precision": 0.9545454545454546,
-   "_keyless_verified": 9
+   "_integrated_precision": 0.9830303030303031,
+   "_keyless_verified": 4
   }
  },
  "entity_matching": {
@@ -405,14 +405,14 @@
  },
  "scale": {
   "challans": 1000603,
-  "build_s": 6.6,
-  "context_ms": 1.064719799614977,
+  "build_s": 7.7,
+  "context_ms": 1.444642200067392,
   "rows_returned": 8.0,
   "rows_examined": 43.6,
   "plan": [
    "SEARCH challan USING INDEX p3_ix_ch_plate (<expr>=?)"
   ],
-  "naive_read_ms": 1693,
+  "naive_read_ms": 2044,
   "naive_payload_mb": 110.7
  },
  "tables": {
@@ -485,7 +485,7 @@
      "59",
      "21,587",
      "10",
-     "38 ms"
+     "46 ms"
     ],
     [
      "one round only (no 'beyond')",
@@ -496,7 +496,7 @@
      "37",
      "21,587",
      "5",
-     "16 ms"
+     "21 ms"
     ],
     [
      "no relevance control (decay 1, no threshold, no fan-out cap)",
@@ -507,7 +507,7 @@
      "798",
      "21,587",
      "11",
-     "111 ms"
+     "141 ms"
     ]
    ],
    "note": "Relevant = rows truly about the vehicle (its registration, owners, policies, claims, FIRs and their parties, challans, sightings, inspections) and, one step beyond, rows about the other vehicle in its FIRs and its owners' other vehicles. Lookup tables are left out of both counts. A naive mediator ships every row held."
@@ -601,7 +601,7 @@
      55
     ]
    ],
-   "note": "Relevant documents: about the vehicle, its FIRs, claims or challans (grade 2) or its owners (grade 1). Of the documents integrated after verification, 95.5% are truly relevant; 9 were attached with no plate or number at all (same model, place and week)."
+   "note": "Relevant documents: about the vehicle, its FIRs, claims or challans (grade 2) or its owners (grade 1). Of the documents integrated after verification, 98.3% are truly relevant; 4 were attached with no plate or number at all (same model, place and week)."
   },
   "5. People matched across RTO, insurer and police (held-out half)": {
    "columns": [
@@ -761,11 +761,11 @@
    "rows": [
     [
      "1,000,603",
-     "1.1 ms",
+     "1.4 ms",
      "44",
      "8",
      "SEARCH challan USING INDEX p3_ix_ch_plate (<expr>=?)",
-     "1,693 ms",
+     "2,044 ms",
      "110.7 MB"
     ]
    ],
