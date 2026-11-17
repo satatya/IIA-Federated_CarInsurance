@@ -1599,6 +1599,22 @@
      "diff_truncated": false,
      "added": 40,
      "removed": 34
+    },
+    {
+     "kind": "reviewed",
+     "step": "21",
+     "hash": "2055a91",
+     "date": "2026-11-17 23:12:41 +0000",
+     "subject": "reviewed(21): the Part A and Part B demo figures checked again on a fresh unzip",
+     "summary": "the Part A and Part B demo figures checked again on a fresh unzip",
+     "body": "- the 12 sample-photo vehicles registered before Phase 3 changed some figures the README quoted from Part B: the linkage index now has 1202 marks (1042 known), and INSUFFICIENT_EVIDENCE goes from 71 to 14, of which 12 are those vehicles (no insurer or police record holds them)\n- with WHITE / Honda / Activa 6G, DL06FC1968 now scores 97.98%, just under the 98% AUTO bar, so the demo adds the body type Motorcycle (AUTO, 99%)\n- the cleansing counts depend on today's date (A6 flags policies still labelled Active after their cover ended): 1030 anomalies, about 1086 automatic and 28 reviews on 18 Nov; the README says so instead of quoting Part B's 1007\n- the photo-insert check used TN-87-C-5106, which is now registered; it now removes that vehicle, matches the photo (ABSTAIN), adds it back and matches again (AUTO)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc",
+     "files": [
+      "README.md"
+     ],
+     "diff": "diff --git a/README.md b/README.md\nindex ea1bdb9..80682ae 100644\n--- a/README.md\n+++ b/README.md\n@@ -195,7 +195,7 @@ copy .env.example .env          # leave it empty for now: all sources local\n   It also installs the OCR engine (`requirements-ocr.txt`, the largest\n   download). If that install fails, everything except reading images still\n   works.\n-- Wait for `Linkage index built: 1190 canonical marks, 1030 known, 160\n+- Wait for `Linkage index built: 1202 canonical marks, 1042 known, 160\n   unattributable`, then open <http://localhost:8000>.\n - The Part B pages are the purple tabs. On first load the matcher takes\n   about 20 seconds to resolve all 2043 camera reads; the **Data Quality**\n@@ -305,13 +305,15 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which\n \n 1. **A noisy typed plate.** Type `DL06EC1968` (camera read 65 recorded this;\n    the vehicle is `DL06FC1968`) and press **Find matching vehicles**.\n-   - Result: **REVIEW**. `DL06FC1968` ranks first at about 35%, but \"none of\n-     these\" is 63%: `DL06EC1968` is itself a valid plate, so the string alone\n+   - Result: **REVIEW**. `DL06FC1968` ranks first at about 33%, but \"none of\n+     these\" is 65%: `DL06EC1968` is itself a valid plate, so the string alone\n      cannot tell.\n    - Each candidate shows its evidence: the OCR edit `F->E`, colour, model\n      and body type.\n 2. **Context cleanses it.** Choose what the camera saw (`WHITE`, `Honda`,\n-   `Activa 6G`) and search again: **AUTO**, `DL06FC1968` at 98%.\n+   `Activa 6G`) and search again: `DL06FC1968` at 98% (97.98%), \"none of\n+   these\" 2%. That is still **REVIEW**, by a hair: **AUTO** needs 98%. Add the\n+   type the register gives it, `Motorcycle`: **AUTO**, `DL06FC1968` at 99%.\n 3. **A scanned image.** Switch to **Scanned image**, type `65` next to \"or the\n    image of camera read\", press **Load**, then **Find matching vehicles**.\n    - You see seven OCR passes over the image, then the hypotheses after the\n@@ -342,8 +344,10 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which\n \n ### Rubric 2: cleansing (Data Quality)\n \n-1. The first scan shows **1007 anomalies**:\n-   - 1064 can be fixed automatically, 27 need a person;\n+1. The first scan shows about **1,030 anomalies** (1,030 on 18 Nov). The\n+   count rises by a few each day: A6 flags policies still labelled Active\n+   after their cover ended, judged against today's date.\n+   - About 1,086 can be fixed automatically, 28 need a person;\n    - 121 are findings, facts about the world rather than errors (a vehicle\n      no register holds, for example);\n    - the chips count them by code A1-A9.\n@@ -356,7 +360,7 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which\n    - **A4**: an insurance policy whose plate is mistyped.\n    - **A8**: a policyholder's name written differently from the register.\n 2. **Apply all automatic fixes.** Fixes go to the agency that holds each\n-   record, on the teammates' laptops. The re-scan shows 27 reviews.\n+   record, on the teammates' laptops. The re-scan shows 28 reviews.\n 3. Decide the reviews one by one, or press **Accept every highlighted\n    suggestion**. The highlighted option is the engine's recommendation: a\n    vehicle only when it is more likely right than wrong, otherwise the\n@@ -367,7 +371,9 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which\n    **Undo** on one. The change is reverted on the node, and the next scan\n    proposes it again.\n 6. Part A's answers improve:\n-   - vehicles it could only call INSUFFICIENT_EVIDENCE go from **59 to 2**;\n+   - vehicles it could only call INSUFFICIENT_EVIDENCE go from **71 to 14**\n+     (12 of the 14 are our sample-photo vehicles, which no insurer or police\n+     record holds);\n    - camera marks it could not attribute go from **160 to 27**.\n \n    Show the Dashboard and **Unattributed** tabs before and after.\n@@ -403,7 +409,7 @@ was made.\n | Insert a mistyped policy | **Insurance dashboard**, **Add record**: e.g. policy_ref `POL-99000001`, plate `DL 10 S 4259`, name `Vihaan Chaudhry`, chassis `MA3KXERKVF8JYSAFQ`, dates, `Active` | Data Quality: A4, AUTO, becomes `DL 01 S 4259` (plate swap, chassis matches, owner matches). Apply: the node row changes |\n | Modify a register entry | **RTO dashboard**, **Edit**: e.g. change `DL-02-FT-5907`'s colour `TITAN GREY` to `BRIGHT YELLOW` | Data Quality: A3, \"3 camera sightings saw it GREY\", AUTO back to GREY |\n | Delete a registered vehicle | **RTO dashboard**, **Remove** a vehicle cleansing has attributed reads to | Its plate stops resolving. The reads that named it are re-examined and become \"unregistered vehicle\" |\n-| Insert a vehicle, then match its photo | Plate Match: upload a photo whose vehicle is not registered (ABSTAIN). **RTO dashboard**, **Add record** with that plate (e.g. `TN-87-C-5106`, HYUNDAI, I20 ASTA, STARRY NIGHT BLUE). Match again | **AUTO**, that vehicle at 100% |\n+| Remove a vehicle, match its photo, add it back | Our sample-photo vehicles are registered. **RTO dashboard**, **Remove** `TN-87-C-5106`. Plate Match: upload its photo. Then **Add record** `TN-87-C-5106`, HYUNDAI, I20 ASTA, STARRY NIGHT BLUE, and match again | **ABSTAIN** while it is removed (no registered vehicle fits); **AUTO** once it is back |\n | Stop a node | Close the insurance node's window | Part A: INSUFFICIENT_EVIDENCE, \"an unreachable insurer is not evidence\". Data Quality: \"insurance is unreachable, so its records were not checked\", nothing proposed from stale data. Restart the node and it recovers |\n | Undo a fix | **Data Quality**, **Audit log**, **Undo** | Reverted on the node it was written to |\n ",
+     "diff_truncated": false,
+     "added": 15,
+     "removed": 9
     }
    ],
    "snapshot": {
@@ -1696,10 +1712,17 @@
    "date": "2026-11-08 08:23:34 +0000",
    "subject": "vibe: export the record",
    "body": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc"
+  },
+  {
+   "kind": "other",
+   "hash": "7cf0c26",
+   "date": "2026-11-08 08:32:41 +0000",
+   "subject": "vibe: export the record",
+   "body": "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01CzzHmQBQACB27XaSuosWWc"
   }
  ],
  "counts": {
   "generated": 21,
-  "reviewed": 44
+  "reviewed": 45
  }
 }

@@ -306,6 +306,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > Windows' "Extract All" puts the zip's IIA-Part-B folder inside another folder named after the zip, so the path in the first-run steps was one level off. The README now says to unzip anywhere and cd into IIA-Part-B\mediator.
 - also changed by **reviewed(21)** `9d6c81f`: README.md
 - also changed by **reviewed(21)** `0723725`: README.md
+- also changed by **reviewed(21)** `2055a91`: README.md
 
 ## 17 — Phase 3 data: related tables in every agency database, and the documents
 
@@ -355,3 +356,8 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - PHASE3_REPORT.md and README.md carry those numbers, a real keyless example (a news report tied to FIR/2026/6853 for UP 8 TJF 2343) in place of an invented one, and the RTO's 31 Grand i10 Nios
   > - "never shipped" said more than it meant: gt_phase3.json is in the project zip for the evaluation, but no node gets it and no question is answered from it
   > - the README names the Phase 3 zip, IIA-Part-C.zip
+- **reviewed** `2055a91`: the Part A and Part B demo figures checked again on a fresh unzip (+15/-9 lines)
+  > - the 12 sample-photo vehicles registered before Phase 3 changed some figures the README quoted from Part B: the linkage index now has 1202 marks (1042 known), and INSUFFICIENT_EVIDENCE goes from 71 to 14, of which 12 are those vehicles (no insurer or police record holds them)
+  > - with WHITE / Honda / Activa 6G, DL06FC1968 now scores 97.98%, just under the 98% AUTO bar, so the demo adds the body type Motorcycle (AUTO, 99%)
+  > - the cleansing counts depend on today's date (A6 flags policies still labelled Active after their cover ended): 1030 anomalies, about 1086 automatic and 28 reviews on 18 Nov; the README says so instead of quoting Part B's 1007
+  > - the photo-insert check used TN-87-C-5106, which is now registered; it now removes that vehicle, matches the photo (ABSTAIN), adds it back and matches again (AUTO)
