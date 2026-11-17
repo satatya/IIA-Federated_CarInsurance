@@ -195,7 +195,7 @@ copy .env.example .env          # leave it empty for now: all sources local
   It also installs the OCR engine (`requirements-ocr.txt`, the largest
   download). If that install fails, everything except reading images still
   works.
-- Wait for `Linkage index built: 1190 canonical marks, 1030 known, 160
+- Wait for `Linkage index built: 1202 canonical marks, 1042 known, 160
   unattributable`, then open <http://localhost:8000>.
 - The Part B pages are the purple tabs. On first load the matcher takes
   about 20 seconds to resolve all 2043 camera reads; the **Data Quality**
@@ -305,13 +305,15 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which
 
 1. **A noisy typed plate.** Type `DL06EC1968` (camera read 65 recorded this;
    the vehicle is `DL06FC1968`) and press **Find matching vehicles**.
-   - Result: **REVIEW**. `DL06FC1968` ranks first at about 35%, but "none of
-     these" is 63%: `DL06EC1968` is itself a valid plate, so the string alone
+   - Result: **REVIEW**. `DL06FC1968` ranks first at about 33%, but "none of
+     these" is 65%: `DL06EC1968` is itself a valid plate, so the string alone
      cannot tell.
    - Each candidate shows its evidence: the OCR edit `F->E`, colour, model
      and body type.
 2. **Context cleanses it.** Choose what the camera saw (`WHITE`, `Honda`,
-   `Activa 6G`) and search again: **AUTO**, `DL06FC1968` at 98%.
+   `Activa 6G`) and search again: `DL06FC1968` at 98% (97.98%), "none of
+   these" 2%. That is still **REVIEW**, by a hair: **AUTO** needs 98%. Add the
+   type the register gives it, `Motorcycle`: **AUTO**, `DL06FC1968` at 99%.
 3. **A scanned image.** Switch to **Scanned image**, type `65` next to "or the
    image of camera read", press **Load**, then **Find matching vehicles**.
    - You see seven OCR passes over the image, then the hypotheses after the
@@ -342,8 +344,10 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which
 
 ### Rubric 2: cleansing (Data Quality)
 
-1. The first scan shows **1007 anomalies**:
-   - 1064 can be fixed automatically, 27 need a person;
+1. The first scan shows about **1,030 anomalies** (1,030 on 18 Nov). The
+   count rises by a few each day: A6 flags policies still labelled Active
+   after their cover ended, judged against today's date.
+   - About 1,086 can be fixed automatically, 28 need a person;
    - 121 are findings, facts about the world rather than errors (a vehicle
      no register holds, for example);
    - the chips count them by code A1-A9.
@@ -356,7 +360,7 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which
    - **A4**: an insurance policy whose plate is mistyped.
    - **A8**: a policyholder's name written differently from the register.
 2. **Apply all automatic fixes.** Fixes go to the agency that holds each
-   record, on the teammates' laptops. The re-scan shows 27 reviews.
+   record, on the teammates' laptops. The re-scan shows 28 reviews.
 3. Decide the reviews one by one, or press **Accept every highlighted
    suggestion**. The highlighted option is the engine's recommendation: a
    vehicle only when it is more likely right than wrong, otherwise the
@@ -367,7 +371,9 @@ Do rubric 1 before applying any fix. Cleansing corrects read 65, after which
    **Undo** on one. The change is reverted on the node, and the next scan
    proposes it again.
 6. Part A's answers improve:
-   - vehicles it could only call INSUFFICIENT_EVIDENCE go from **59 to 2**;
+   - vehicles it could only call INSUFFICIENT_EVIDENCE go from **71 to 14**
+     (12 of the 14 are our sample-photo vehicles, which no insurer or police
+     record holds);
    - camera marks it could not attribute go from **160 to 27**.
 
    Show the Dashboard and **Unattributed** tabs before and after.
@@ -403,7 +409,7 @@ was made.
 | Insert a mistyped policy | **Insurance dashboard**, **Add record**: e.g. policy_ref `POL-99000001`, plate `DL 10 S 4259`, name `Vihaan Chaudhry`, chassis `MA3KXERKVF8JYSAFQ`, dates, `Active` | Data Quality: A4, AUTO, becomes `DL 01 S 4259` (plate swap, chassis matches, owner matches). Apply: the node row changes |
 | Modify a register entry | **RTO dashboard**, **Edit**: e.g. change `DL-02-FT-5907`'s colour `TITAN GREY` to `BRIGHT YELLOW` | Data Quality: A3, "3 camera sightings saw it GREY", AUTO back to GREY |
 | Delete a registered vehicle | **RTO dashboard**, **Remove** a vehicle cleansing has attributed reads to | Its plate stops resolving. The reads that named it are re-examined and become "unregistered vehicle" |
-| Insert a vehicle, then match its photo | Plate Match: upload a photo whose vehicle is not registered (ABSTAIN). **RTO dashboard**, **Add record** with that plate (e.g. `TN-87-C-5106`, HYUNDAI, I20 ASTA, STARRY NIGHT BLUE). Match again | **AUTO**, that vehicle at 100% |
+| Remove a vehicle, match its photo, add it back | Our sample-photo vehicles are registered. **RTO dashboard**, **Remove** `TN-87-C-5106`. Plate Match: upload its photo. Then **Add record** `TN-87-C-5106`, HYUNDAI, I20 ASTA, STARRY NIGHT BLUE, and match again | **ABSTAIN** while it is removed (no registered vehicle fits); **AUTO** once it is back |
 | Stop a node | Close the insurance node's window | Part A: INSUFFICIENT_EVIDENCE, "an unreachable insurer is not evidence". Data Quality: "insurance is unreachable, so its records were not checked", nothing proposed from stale data. Restart the node and it recovers |
 | Undo a fix | **Data Quality**, **Audit log**, **Undo** | Reverted on the node it was written to |
 
