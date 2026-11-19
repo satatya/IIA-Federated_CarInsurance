@@ -252,6 +252,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > A review card read "The best match, DL8UFF6270, has probability 0.98 ..., below the 0.98 needed". The probability was 0.977. Near the band it is now printed to three places.
 - **reviewed** `22ea220`: write CLEANSING.md as UTF-8 (+1/-1 lines)
   > The same Windows issue as EVALUATION.md: the default cp1252 encoding cannot write the report's arrows and dashes.
+- also changed by **reviewed(20)** `561e203`: engine.py, source_gateway.py
 
 ## 13 — Integration: live data, API v2, Part A views made noise-aware
 
@@ -262,6 +263,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - A registered vehicle that cameras saw only under misread plates had no exact sightings, so Part A answered INSUFFICIENT_EVIDENCE although Part B had attributed a sighting with near certainty. The vehicle view now assesses at the most recent AUTO-attributed probable sighting, multiplies the confidence by that probability, and says so. Once cleansing corrects the read the sighting is exact and this path is not used.
   > - The UI fetched a read's image by listing the 500 most recent reads, so an older read id "had no image". Added GET /api/v2/camera/read/{id}.
   > - Asking the audit log for 3000 rows returned 422 (cap 2000). One full apply writes about 1,100 changes, so a few rounds of apply and undo pass the cap. Raised it to 10000.
+- also changed by **reviewed(20)** `561e203`: main.py, mediator.py, partb.py
 
 ## 14 — UI: five Part B pages, and Part A pages made noise-aware
 
@@ -288,6 +290,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > The Algorithm page now shows what EVALUATION.md does: every wrong automatic attribution of the final model, with its OCR passes and the camera's view, and a note that the three overlapping string measures have offsetting weights (see reviewed(11)). Both are questions the weights table alone invites.
 - **reviewed** `ed7edd0`: ask for every scored vehicle, so "show all" shows all (+1/-1 lines)
   > The header said "20 candidates from 960 registered plates", but "show all" listed ten, because the page asked the API for the default top 10. It now asks for up to 100, which covers every candidate the index proposes. The table still opens on the top five.
+- also changed by **reviewed(20)** `561e203`: app.jsx
 
 ## 15 — Rehearsal: the instructor's insert / delete / modify checks, federated
 
@@ -307,6 +310,7 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
 - also changed by **reviewed(21)** `9d6c81f`: README.md
 - also changed by **reviewed(21)** `0723725`: README.md
 - also changed by **reviewed(21)** `2055a91`: README.md
+- also changed by **reviewed(20)** `561e203`: README.md
 
 ## 17 — Phase 3 data: related tables in every agency database, and the documents
 
@@ -339,11 +343,19 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - reviewing the documents attached with no plate showed a recovery memo for FIR/2019/2418 and an FIR narrative for FIR/2026/3192 attached to DL53H1565, an Alto K10 with a parking challan at the same place that week: both cite an FIR the context does not hold, so they are about another vehicle
   > - the keyless rule now needs a document with no plate, partial plate, FIR, claim, challan, policy or read number; news reports and social posts still qualify
   > - on the 60 evaluation seeds, keyless attachments go from 9 to 4 and the precision of the integrated documents from 95.5% to 98.3%; the rankings are unchanged
+- also changed by **reviewed(20)** `561e203`: api.py, federation.py
 
 ## 20 — Phase 3 in the running mediator: pages, build, rehearsal
 
 - **generated** `01361df`: Phase 3 in the running mediator - pages, build, rehearsal checks (9 files)
-- no changes were needed after testing
+- **reviewed** `561e203`: the first Dashboard load no longer waits for Part B's warm-up; a stalled tunnel batch is retried (+140/-32 lines)
+  > Found in our practice run, with the insurance node behind a Pinggy tunnel: the Dashboard sat on "Assessing every vehicle across the agencies..." for a long time, and then said insurance could not be fetched while the Federation tab showed it answering.
+  > - the Dashboard's freshness check waited for Part B's start-up warm-up (resolving all 2043 camera reads, which holds the cleansing engine), and the warm-up's pure-Python matching starved every other request of the interpreter lock: the first load took 21 s with a simulated 1 s tunnel (Part B's code took the same), and 17 s with every source local
+  > - the freshness checks (Part A's and Part B's) are skipped while the warm-up scans, since it loaded every source a moment before; Phase 3 skips Part B's extra anchors then instead of waiting; and the warm-up pauses 20 ms before each read while a Dashboard, Phase 3, plate-match or status request is being served: the first load now takes 3.4 s over the simulated tunnel, 2.2 s locally
+  > - Phase 3's node processes on this laptop start after the warm-up, one at a time, instead of five at once at start-up; a Phase 3 page used earlier starts the node it needs
+  > - one stalled batch (a /fetch over 10 s) marked the agency unavailable for the whole page; a failed chunk now gets one more try with a 25 s deadline, skipping a breaker its sibling chunks may have just tripped. With two chunks stalled 12 s, Part B's code showed the warning and this shows the page. The breaker needs three failures in a row instead of two, the version probe allows 8 s instead of 5, and the Dashboard asks once more before it shows the warning
+  > - .env is loaded before the node client reads its settings, so NODE_READ_TIMEOUT and the others in .env now take effect
+  > - the Federation tab showed 4153 rows for insurance, the total of all seven tables; it shows the mapped table's rows again (motor_policy, 1063)
 
 ## 21 — Evaluation, the Phase 3 report and the run instructions
 
@@ -361,3 +373,4 @@ Every step below was generated from the prompt in `vibe/prompts/`, committed unc
   > - with WHITE / Honda / Activa 6G, DL06FC1968 now scores 97.98%, just under the 98% AUTO bar, so the demo adds the body type Motorcycle (AUTO, 99%)
   > - the cleansing counts depend on today's date (A6 flags policies still labelled Active after their cover ended): 1030 anomalies, about 1086 automatic and 28 reviews on 18 Nov; the README says so instead of quoting Part B's 1007
   > - the photo-insert check used TN-87-C-5106, which is now registered; it now removes that vehicle, matches the photo (ABSTAIN), adds it back and matches again (AUTO)
+- also changed by **reviewed(20)** `561e203`: README.md
