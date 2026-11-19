@@ -64,6 +64,9 @@ class PartB:
         self._fresh_lock = threading.Lock()
         self.last_change: Optional[Dict] = None
         self.warming = False
+        # How many requests someone is waiting on right now (set by main.py); the
+        # warm-up steps aside for them.
+        self.foreground: Callable[[], int] = lambda: 0
 
     @property
     def ready(self) -> bool:
@@ -72,14 +75,20 @@ class PartB:
     # ------------------------------------------------------------------
     # Freshness
     # ------------------------------------------------------------------
+    def _warm_loaded(self) -> bool:
+        """The warm-up has loaded every source and is now resolving the camera reads.
+        A freshness check then would wait for that whole scan; the data it would
+        load was loaded a moment ago."""
+        return self.warming and "rto" in self.engine.versions
+
     def ensure_fresh(self, force: bool = False) -> Dict:
         if not self.ready:
             return {}
         now = time.monotonic()
-        if not force and now - self._last_check < FRESH_EVERY:
+        if not force and (now - self._last_check < FRESH_EVERY or self._warm_loaded()):
             return {}
         with self._fresh_lock:
-            if not force and time.monotonic() - self._last_check < FRESH_EVERY:
+            if not force and (time.monotonic() - self._last_check < FRESH_EVERY or self._warm_loaded()):
                 return {}
             changed = self.engine.refresh()
             self._last_check = time.monotonic()
@@ -99,14 +108,25 @@ class PartB:
         if not self.ready:
             return
 
+        self.warming = True                 # before the thread starts: callers check it at once
+
+        def pace():
+            # Resolving 2043 reads is pure Python and holds the interpreter lock, so
+            # a page requested meanwhile (the Dashboard, a Phase 3 question) ran up
+            # to 30 times slower and waited for the whole warm-up. While one is
+            # being served, the warm-up pauses briefly before each read.
+            if self.foreground() > 0:
+                time.sleep(0.02)
+
         def run():
-            self.warming = True
             try:
                 self.ensure_fresh(force=True)
+                self.engine.pace = pace
                 self.engine.scan()
             except Exception as exc:                            # noqa: BLE001
                 print(f"  Part B warm-up failed: {exc}")
             finally:
+                self.engine.pace = None
                 self.warming = False
         threading.Thread(target=run, name="partb-warmup", daemon=True).start()
 

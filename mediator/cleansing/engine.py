@@ -203,6 +203,9 @@ class CleansingEngine:
         self.believed_colour: Dict[str, Tuple[Optional[str], float]] = {}
         self._lock = threading.RLock()
         self.cache_stats = Counter()
+        # Called before each camera read is resolved. The start-up warm-up sets it
+        # to step aside while someone is waiting for a page (see PartB.warm_up).
+        self.pace = None
 
     # ------------------------------------------------------------------
     # Keeping in step with the sources
@@ -376,6 +379,8 @@ class CleansingEngine:
         status_col = self.gw.column("camera", "quality_status")
         desired = {}
         for r in rows:
+            if self.pace:
+                self.pace()
             desired[r["_key"]] = self._desired_read(r, decisions, has_status=bool(status_col))
         self._clones(desired, decisions)
 

@@ -42,6 +42,7 @@ import functools
 import json
 import os
 import threading
+import time
 from dotenv import load_dotenv
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -55,14 +56,17 @@ from fastapi.staticfiles import StaticFiles
 import requests
 from pydantic import BaseModel, Field
 
-import plate as plate_util
-from mediator import RULES, GAVMediator
-from schema_matcher import generate_mapping
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+# .env before the project modules: the node client reads its settings
+# (NODE_READ_TIMEOUT, NODE_BREAKER_THRESHOLD ...) when it is imported.
+load_dotenv(os.path.join(HERE, ".env"))
+
+import plate as plate_util                                         # noqa: E402
+from mediator import RULES, GAVMediator                            # noqa: E402
+from schema_matcher import generate_mapping                        # noqa: E402
+
 STATIC_DIR = os.path.join(HERE, "static")
 FRAMES_DIR = os.path.join(HERE, "frames")
-load_dotenv(os.path.join(HERE, ".env"))
 
 _mapping: dict = {}
 _mediator: Optional[GAVMediator] = None
@@ -169,6 +173,7 @@ def _start_partb():
     try:
         from partb import PartB
         _partb = PartB(_mapping, HERE, on_change=_on_source_change)
+        _partb.foreground = lambda: _FOREGROUND["n"]
         if _partb.ready:
             print(f"\nPart B matcher loaded ({_partb.service.describe()['ocr_channel_trained_on']} OCR "
                   f"readings learned); resolving every camera read in the background")
@@ -187,13 +192,26 @@ def _start_phase3():
     try:
         from phase3.api import Phase3
         _phase3 = Phase3(HERE, partb=lambda: _partb)
-        _phase3.start()
+        threading.Thread(target=_start_phase3_nodes, name="phase3-nodes", daemon=True).start()
         remote = [n for n in ("rto", "insurance", "police") if _phase3.nodes.is_remote(n)]
         print(f"\nPhase 3 ready: pushdown to {', '.join(remote) or 'no remote nodes'}"
-              f"{' (remote)' if remote else ''}; local node processes starting for the rest")
+              f"{' (remote)' if remote else ''}; local node processes start once Part B's warm-up is done")
     except Exception as exc:                                       # noqa: BLE001
         _phase3 = None
         print(f"\nPhase 3 unavailable: {type(exc).__name__}: {exc}")
+
+
+def _start_phase3_nodes():
+    """This laptop's node processes, one at a time, after Part B's warm-up.
+
+    Started all at once, at start-up, five Python processes competed with the
+    warm-up for the processor and slowed the first Dashboard load. A Phase 3
+    page used before they are up starts the node it needs on demand."""
+    deadline = time.monotonic() + 120
+    while _partb is not None and getattr(_partb, "warming", False) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    if _phase3 is not None:
+        _phase3.start(one_at_a_time=True)
 
 
 @asynccontextmanager
@@ -227,6 +245,28 @@ app = FastAPI(
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
+
+# Requests someone is waiting on that never wait for Part B's start-up warm-up:
+# Part A, Phase 3, and Part B's plate matching and status. The warm-up steps
+# aside while there are any (PartB.warm_up). Part B's cleansing and reverse
+# lookups are not counted: they wait for the warm-up to finish, and slowing it
+# for them would only make them wait longer.
+_FOREGROUND = {"n": 0}
+_FOREGROUND_V2 = ("/api/v2/status", "/api/v2/catalog", "/api/v2/match/plate", "/api/v2/match/image")
+
+
+@app.middleware("http")
+async def _count_foreground(request, call_next):
+    path = request.url.path
+    fg = path.startswith("/api/v1/") or path.startswith("/api/v3/") or path in _FOREGROUND_V2
+    if fg:
+        _FOREGROUND["n"] += 1
+    try:
+        return await call_next(request)
+    finally:
+        if fg:
+            _FOREGROUND["n"] -= 1
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 from phase3.api import make_router as _phase3_router                        # noqa: E402
 app.include_router(_phase3_router(lambda: _phase3))
@@ -267,8 +307,12 @@ def _on_source_change(sources):
 
 
 def _fresh():
-    """Notice inserts, deletes and edits made anywhere, before answering (throttled)."""
-    if _partb is not None and _partb.ready:
+    """Notice inserts, deletes and edits made anywhere, before answering (throttled).
+
+    Not while Part B's start-up warm-up runs: it is reading every source at that
+    moment anyway, and the check would wait for the warm-up's whole scan (about
+    20 s), holding the first Dashboard load for all of it."""
+    if _partb is not None and _partb.ready and not _partb.warming:
         try:
             _partb.ensure_fresh()
         except Exception as exc:                                   # noqa: BLE001

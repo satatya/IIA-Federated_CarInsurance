@@ -443,7 +443,8 @@ data:
 | A fix fails with "set X_NODE_TOKEN" | That node's token is missing from `.env`, or wrong (`python smoke_test.py URL TOKEN` on their laptop says which) |
 | Image search says the OCR is not installed | `venv\Scripts\activate`, then `pip install -r requirements-ocr.txt` |
 | A teammate's dashboard Edit or Remove is greyed out | Type the token into the box at the top right of their dashboard |
-| The Data Quality page spins for 20 s after start | The first scan resolves every camera read once. Later scans take under a second |
+| The Data Quality page spins for 20 s after start | Right after start-up the mediator resolves every camera read once, in the background (about 20 s; longer on a busy laptop). Data Quality and a vehicle's **Reads** wait for it; the Dashboard, Plate Match and the Phase 3 pages do not, because the warm-up steps aside while they are served. Later scans take under a second |
+| The Dashboard says an agency "did not answer while this page was assessed", but Federation shows it answering | That agency's tunnel stalled during this one page's batch lookup. The mediator retries a stalled batch once, with more patience, and the page asks once more before showing the warning; if it still appears, press **Reload**. For a slow tunnel, add `NODE_READ_TIMEOUT=20` to `.env` and restart |
 | The hotspot address does not load | Add the firewall rule above, then check `http://THEIR-IP:8001/health` in a browser |
 
 The Part A troubleshooting table is in

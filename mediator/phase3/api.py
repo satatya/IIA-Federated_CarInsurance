@@ -43,8 +43,8 @@ class Phase3:
         self.lock = threading.Lock()
         self.last: Dict[str, Any] = {}
 
-    def start(self):
-        self.nodes.start_local()
+    def start(self, one_at_a_time: bool = False):
+        self.nodes.start_local(one_at_a_time)
 
     def stop(self):
         self.local.stop()

@@ -108,7 +108,7 @@ class SourceGateway:
                 raise SourceUnavailable(f"{source}: no local database")
             return file_version(self.path(source))
         try:
-            h = c.health(timeout=(3, 5))
+            h = c.health(timeout=(4, 8))       # a free tunnel can stall for a few seconds
         except node_client.NodeUnreachable as exc:
             raise SourceUnavailable(str(exc)) from exc
         # an older node without data_version: fall back to its row count

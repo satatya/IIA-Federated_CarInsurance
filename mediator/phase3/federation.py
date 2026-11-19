@@ -167,10 +167,14 @@ class Phase3Nodes:
             self._clients[name] = c
         return c
 
-    def start_local(self):
-        for n in NODES:
-            if not self.is_remote(n):
-                threading.Thread(target=self.local.ensure, args=(n,), daemon=True).start()
+    def start_local(self, one_at_a_time: bool = False):
+        names = [n for n in NODES if not self.is_remote(n)]
+        if one_at_a_time:                       # gentler on a laptop that is busy starting up
+            for n in names:
+                self.local.ensure(n)
+            return
+        for n in names:
+            threading.Thread(target=self.local.ensure, args=(n,), daemon=True).start()
 
     def call(self, name: str, method: str, path: str, payload=None, timeout=(4, 25)) -> Dict:
         c = self.client(name)
@@ -503,6 +507,11 @@ class Federator:
     def partb_anchors(self, plates: List[str]) -> Dict[str, List[Dict]]:
         extra: Dict[str, List[Dict]] = {}
         if not self.partb or not getattr(self.partb, "ready", False):
+            return extra
+        if getattr(self.partb, "warming", False):
+            # Part B is resolving every camera read once, after start-up, and holds
+            # its engine until it is done; a question asked meanwhile is answered
+            # without these extra anchors rather than made to wait for it.
             return extra
         try:
             for plate in plates[:4]:

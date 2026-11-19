@@ -46,9 +46,14 @@ class NodeUnreachable(ConnectionError):
 # query itself some room: a batch fetch does real work on the far side.
 CONNECT_TIMEOUT = float(os.environ.get("NODE_CONNECT_TIMEOUT", "4"))
 READ_TIMEOUT = float(os.environ.get("NODE_READ_TIMEOUT", "10"))
+# A batch lookup that misses the first deadline over a congested tunnel often
+# arrives on a second, more patient try.
+RETRY_READ_TIMEOUT = float(os.environ.get("NODE_RETRY_READ_TIMEOUT", "25"))
 # After this many consecutive failures the node is considered down and calls
 # fail immediately, until the cooldown expires and one probe is allowed through.
-BREAKER_THRESHOLD = int(os.environ.get("NODE_BREAKER_THRESHOLD", "2"))
+# Three, not two: a free tunnel stalls for a few seconds now and then, and two
+# unlucky probes in a row should not mark a node down that is still answering.
+BREAKER_THRESHOLD = int(os.environ.get("NODE_BREAKER_THRESHOLD", "3"))
 BREAKER_COOLDOWN = float(os.environ.get("NODE_BREAKER_COOLDOWN", "20"))
 # How recently a node must have answered for us to still treat its recorded
 # absences as evidence. Short, so a node that drops off is noticed on the next
@@ -122,8 +127,9 @@ class NodeClient:
 
     # -- transport ----------------------------------------------------
     def _call(self, method: str, path: str, payload: Optional[dict] = None,
-              authed: bool = False, timeout: Optional[tuple] = None) -> dict:
-        self._check_breaker()
+              authed: bool = False, timeout: Optional[tuple] = None, force: bool = False) -> dict:
+        if not force:
+            self._check_breaker()
         headers = {"X-Node-Token": self.token} if (authed and self.token) else None
         started = time.perf_counter()
         try:
@@ -155,12 +161,14 @@ class NodeClient:
             raise err from exc
 
     # -- operations ---------------------------------------------------
-    def fetch(self, table: str, column: str, values: List[Any]) -> List[dict]:
+    def fetch(self, table: str, column: str, values: List[Any],
+              timeout: Optional[tuple] = None, force: bool = False) -> List[dict]:
         """Batch key lookup: every raw identifier for a page, in one request."""
         if not values:
             return []
         data = self._call("POST", "/fetch",
-                          {"table": table, "column": column, "values": list(values)})
+                          {"table": table, "column": column, "values": list(values)},
+                          timeout=timeout, force=force)
         if not data.get("success"):
             # The node answered but could not run the lookup -- a schema
             # mismatch, say. That is a failure, not an empty agency register.
@@ -178,19 +186,26 @@ class NodeClient:
         treats the agency as unavailable for this page. It must never fall
         back to one request per vehicle -- over a tunnel that turns one failed
         call into a thousand slow ones.
+
+        A node already marked down fails here at once, before any chunk is
+        sent. Otherwise a chunk that times out or loses its connection gets
+        one more, more patient try (RETRY_READ_TIMEOUT). That retry skips the
+        breaker: the chunks of this same page, stalled together by a slow
+        tunnel, may have tripped it a moment ago, and a page lost to one stall
+        is what made the dashboard report a node that was still answering.
         """
         values = list(dict.fromkeys(values))
         if not values:
             return []
+        self._check_breaker()
         chunks = [values[i:i + chunk_size] for i in range(0, len(values), chunk_size)]
 
         def one(chunk):
             try:
                 return self.fetch(table, column, chunk)
-            except NodeUnreachable as exc:
-                if getattr(exc, "timed_out", False):
-                    raise
-                return self.fetch(table, column, chunk)   # one retry, for a dropped connection
+            except NodeUnreachable:
+                return self.fetch(table, column, chunk, force=True,
+                                  timeout=(CONNECT_TIMEOUT, RETRY_READ_TIMEOUT))
 
         if len(chunks) == 1:
             return one(chunks[0])

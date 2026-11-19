@@ -383,7 +383,9 @@ class GAVMediator:
                 health, error = results.get(source, (None, "not probed"))
                 if health is not None:
                     entry["reachable"] = True
-                    entry["rows"] = health.get("rows")
+                    # the mapped table's rows: a Phase 3 node holds several tables,
+                    # and their total is not the size of the register this row names
+                    entry["rows"] = (health.get("tables") or {}).get(wrapper.table, health.get("rows"))
                     entry["build_id"] = health.get("build_id")
                 else:
                     entry["reachable"] = False

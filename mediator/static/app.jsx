@@ -123,12 +123,23 @@ function DashboardPage({ onNavigate, toast }) {
     const [plate, setPlate] = useState('');
     const [searching, setSearching] = useState(false);
 
-    const loadStats = () => {
+    const [retrying, setRetrying] = useState(false);
+
+    // An agency behind a free tunnel can miss one page's batch and answer the
+    // next second, so a failed source is asked once more before the page says so.
+    const loadStats = (retried = false) => {
         setStats(null);
         Promise.all([
             fetch(`${API}/api/v1/vehicles/flagged?limit=1000`).then(r => r.json()),
             fetch(`${API}/api/v1/unresolved?limit=1`).then(r => r.json()),
         ]).then(([flagged, unresolved]) => {
+            const per = (flagged.federation && flagged.federation.per_source) || {};
+            if (!retried && Object.values(per).some(v => v && v.error)) {
+                setRetrying(true);
+                setTimeout(() => loadStats(true), 1500);
+                return;
+            }
+            setRetrying(false);
             const summary = flagged.outcome_summary || {};
             setStats({
                 federation: flagged.federation,
@@ -183,9 +194,10 @@ function DashboardPage({ onNavigate, toast }) {
             {!stats && (
                 <div className="card" style={{ marginBottom: '20px' }}><div className="card-body">
                     <span className="spinner"></span>Assessing every vehicle across the agencies…
+                    {retrying && <span style={{ color: 'var(--text-secondary)' }}> an agency was slow to answer; asking it again</span>}
                 </div></div>
             )}
-            {stats && <SourceWarning fed={stats.federation} count={stats.total} onRetry={loadStats} />}
+            {stats && <SourceWarning fed={stats.federation} count={stats.total} onRetry={() => loadStats()} />}
             {stats && (
                 <div className="stats-row">
                     <div className="stat-card accent">
